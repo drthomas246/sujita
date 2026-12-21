@@ -1,6 +1,7 @@
-import { ChevronDown, ChevronRight, Copy, GripVertical, MoreHorizontal, Pencil, Plus, Scissors, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, GripVertical, MoreHorizontal, Pencil, Plus, Scissors, Sparkles, Trash2 } from "lucide-react";
 import type { Draft } from "immer";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { findFirstMath } from "../../application/similar-problem/replace-math";
 import { colorDocumentAsAnswer, mergeColoredDocuments, type ContentColor } from "../../domain/worksheet/rich-text";
 import type { AnswerArea, AssetRecord, BasicRichTextDocument, ContentBlock, ImagePlacement, ImageWidthPercent, ProblemBlock, TableCellRichTextDocument, Worksheet } from "../../domain/worksheet/worksheet";
 import { applyTableOperation, getTableCellLocation, getTableOperationAvailability, setTableColumnWidth, setTableRowHeight, type EditableTableData, type TableOperation } from "../../domain/worksheet/table-operations";
@@ -13,6 +14,7 @@ import { TableStructureToolbar } from "../components/TableStructureToolbar";
 import { useOutsidePointerDown } from "../components/useOutsidePointerDown";
 import type { EditableImageRef } from "../components/rich-text-editor-extensions";
 import { ImageDialog, TableDialog } from "../dialogs/EditorDialogs";
+import { SimilarProblemDialog } from "../dialogs/SimilarProblemDialog";
 import { WorksheetContentPreview, WorksheetSolutionPreview } from "../preview/WorksheetPreview";
 import type { MutationOptions, WorksheetMutation } from "./editor-store";
 
@@ -55,6 +57,16 @@ const ADD_CONTENT_OPTIONS: ReadonlyArray<readonly [
 // --------------------
 // キーボード操作
 // --------------------
+
+/**
+ * 内容ブロックが小問グループかどうかを判定する。
+ *
+ * @param block 判定する内容ブロック
+ * @returns 小問グループならtrue
+ */
+function isSubQuestionGroupBlock(block: ContentBlock): boolean {
+    return block.type === "subQuestionGroup";
+}
 
 /**
  * EnterまたはSpace操作をクリックと同じ編集開始操作へ変換する。
@@ -529,6 +541,21 @@ function ContentEditor(props: {
                 change(targetContent);
         }), historyGroup ? { historyGroup } : undefined);
     });
+    // 類題の起点にできるのは、小問を持たない問題の、数式を含む本文・囲み枠・めあて
+    const canMakeSimilar = !problem.contents.some(isSubQuestionGroupBlock) && (content.type === "richText" || content.type === "box" || content.type === "goal") && findFirstMath(content.document) !== null;
+    const [similarOpen, setSimilarOpen] = useState(false);
+    /**
+     * 類題ダイアログを開く。
+     */
+    function openSimilarDialog() {
+        setSimilarOpen(true);
+    }
+    /**
+     * 類題ダイアログを閉じる。
+     */
+    function closeSimilarDialog() {
+        setSimilarOpen(false);
+    }
     if (!selected) {
         return <section className="content-card content-card-static" role="button" tabIndex={0} aria-label="内容を編集" onKeyDown={(/**
          * 「内容を編集」要素のon・キー・Downを受け、対応する編集状態と画面表示を更新する。
@@ -552,7 +579,7 @@ function ContentEditor(props: {
      * @param event 発生したイベント
      */
     function handleClick52(event) { event.stopPropagation(); onSelect(); })}>
-    <div className="content-controls"><button aria-label="上へ移動" onClick={(/**
+    <div className="content-controls">{canMakeSimilar && <button aria-label="類題を作る" title="類題を作る" onClick={openSimilarDialog}><Sparkles size={14}/></button>}<button aria-label="上へ移動" onClick={(/**
      * 「上へ移動」要素のon・Clickを受け、対応する編集状態と画面表示を更新する。
      *
      */
@@ -571,6 +598,7 @@ function ContentEditor(props: {
     function handleClick55() {
         return commit("内容を削除", deleteContent(getWorksheet(), problem.id, content.id));
     })}><Trash2 size={14}/></button></div>
+    {similarOpen && <SimilarProblemDialog origin={{ kind: "problemContent", problemId: problem.id, contentId: content.id }} getWorksheet={getWorksheet} onInsert={commit} onClose={closeSimilarDialog}/>}
     {content.type === "richText" && <MixedColorDocumentEditor document={mergeColoredDocuments(content.document, content.answerDocument)} placeholder="問題文・解答を入力…" onChange={(/**
          * 「問題文・解答を入力…」Mixed・色・文書・エディタ要素から入力変更を受け、対象データへ適用する更新処理を実行する。
          *
@@ -860,7 +888,14 @@ function SubQuestionEditor(props: {
 }) {
     let { worksheet, getWorksheet, problem, content, commit, mutate, assetUrls, onImage, onEditImage, onTable } = props;
     const [menuItemId, setMenuItemId] = useState<string | null>(null);
+    const [similarItemId, setSimilarItemId] = useState<string | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
+    /**
+     * 類題ダイアログを閉じる。
+     */
+    function closeSimilarDialog() {
+        setSimilarItemId(null);
+    }
     const numbers = getSubQuestionNumbers(content, worksheet.pageSettings.subQuestionNumberFormat);
     const updateItem = (/**
      * 要素を現在の編集結果へ反映する。
@@ -917,6 +952,7 @@ function SubQuestionEditor(props: {
         return setMenuItemId(null);
     }));
     return <div className="subquestion-editor">
+    {similarItemId && <SimilarProblemDialog origin={{ kind: "subQuestion", problemId: problem.id, groupId: content.id, subQuestionId: similarItemId }} getWorksheet={getWorksheet} onInsert={commit} onClose={closeSimilarDialog}/>}
     <div className="subquestion-title">小問</div>
     <div className="subquestion-grid">{content.items.map((/**
          * 各要素を画面表示用のReact要素へ変換する。
@@ -941,6 +977,12 @@ function SubQuestionEditor(props: {
                  */
                 function updateItemCallback90(entry) { entry.width = event.target.value as typeof entry.width; }));
             })}><option value="column">半幅</option><option value="full">全幅</option></select>
+        <button className="small-button" onClick={(/**
+             * 「類題を作る」要素のon・Clickを受け、この小問を起点に類題ダイアログを開く。
+             */
+            function handleSimilarClick() {
+                return setSimilarItemId(item.id);
+            })}><Sparkles size={13}/>類題を作る</button>
         <div className="relative" ref={menuItemId === item.id ? menuRef : undefined}>
           <button className="icon-button" aria-label="小問設定" onClick={(/**
              * 「小問設定」要素のon・Clickを受け、対応する編集状態と画面表示を更新する。

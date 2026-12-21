@@ -1,8 +1,9 @@
 import { fireEvent, render, within } from "@testing-library/react";
 import { produce } from "immer";
 import { describe, expect, it, vi } from "vitest";
-import { createAnswerAreaBlock, createBoxBlock, createRichTextBlock, createSubQuestionGroup, createWorksheet } from "../../domain/worksheet/worksheet.defaults";
+import { createAnswerAreaBlock, createBoxBlock, createRichTextBlock, createSubQuestion, createSubQuestionGroup, createWorksheet } from "../../domain/worksheet/worksheet.defaults";
 import "../../styles.css";
+import { useEditorStore } from "./editor-store";
 import { ProblemCard } from "./ProblemCard";
 describe("ProblemCard", (/**
  * 「ProblemCard」に関するテスト条件と検証例をまとめる。
@@ -237,3 +238,85 @@ function defineTestSuite1() {
         expect(insertedWorksheet?.problems[0]?.solution?.content.at(-1)?.type).toBe("richTable");
     }));
 }));
+
+// --------------------
+// 類題を作る
+// --------------------
+
+/**
+ * 文と数式1つを持つ文書を作る。
+ *
+ * @param latex 数式のLaTeX
+ * @returns 文書
+ */
+function similarMathDoc(latex: string) {
+    return {
+        type: "doc" as const,
+        content: [
+            {
+                type: "paragraph" as const,
+                attrs: { textAlign: "left" as const },
+                content: [
+                    { type: "text" as const, text: "次の方程式を解きなさい。" },
+                    { type: "inlineMath" as const, attrs: { latex, textSize: "large" as const } },
+                ],
+            },
+        ],
+    };
+}
+
+describe("ProblemCard 類題を作る", function defineSimilarSuite() {
+    it("類題を挿入すると元に戻す操作1回で挿入前のプリントへ戻る", function testInsertIsOneUndoStep() {
+        const worksheet = createWorksheet();
+        const problem = worksheet.problems[0]!;
+        const group = createSubQuestionGroup();
+        group.items = [createSubQuestion(), createSubQuestion()];
+        group.items[0]!.content = similarMathDoc("3x+5=11");
+        problem.contents = [group];
+        useEditorStore.getState().clear();
+        useEditorStore.getState().initialize(worksheet);
+        const before = structuredClone(useEditorStore.getState().worksheet!);
+        const view = render(<ProblemCard worksheet={worksheet} problem={problem} index={0} displayNumber="1." selected selectedContentId={group.id} onSelect={vi.fn()} onSelectContent={vi.fn()} onCommit={useEditorStore.getState().commit} onMutate={vi.fn()} onAddImage={vi.fn()} onUpdateImage={vi.fn()} assetUrls={new Map()} onToast={vi.fn()}/>);
+        fireEvent.click(view.getAllByRole("button", { name: "類題を作る" })[0]!);
+        expect(view.getByText(/一次方程式として認識しました/)).toBeInTheDocument();
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        fireEvent.click(view.getByRole("button", { name: "挿入" }));
+        const inserted = useEditorStore.getState().worksheet!.problems[0]!.contents[0]!;
+        expect(inserted.type === "subQuestionGroup" && inserted.items.length).toBe(5);
+        expect(view.queryByRole("dialog")).not.toBeInTheDocument();
+        useEditorStore.getState().undo();
+        expect(useEditorStore.getState().worksheet!.problems).toEqual(before.problems);
+    });
+
+    it("小問のない問題では数式を含む本文ブロックにだけ類題ボタンを出す", function testContentButton() {
+        const worksheet = createWorksheet();
+        const problem = worksheet.problems[0]!;
+        const withMath = createRichTextBlock();
+        withMath.document = similarMathDoc("3x+5=11");
+        problem.contents = [withMath];
+        const view = render(<ProblemCard worksheet={worksheet} problem={problem} index={0} displayNumber="1." selected selectedContentId={withMath.id} onSelect={vi.fn()} onSelectContent={vi.fn()} onCommit={vi.fn()} onMutate={vi.fn()} onAddImage={vi.fn()} onUpdateImage={vi.fn()} assetUrls={new Map()} onToast={vi.fn()}/>);
+        expect(view.getByRole("button", { name: "類題を作る" })).toBeInTheDocument();
+        view.unmount();
+        const plain = createRichTextBlock();
+        problem.contents = [plain];
+        const plainView = render(<ProblemCard worksheet={worksheet} problem={problem} index={0} displayNumber="1." selected selectedContentId={plain.id} onSelect={vi.fn()} onSelectContent={vi.fn()} onCommit={vi.fn()} onMutate={vi.fn()} onAddImage={vi.fn()} onUpdateImage={vi.fn()} assetUrls={new Map()} onToast={vi.fn()}/>);
+        expect(plainView.queryByRole("button", { name: "類題を作る" })).not.toBeInTheDocument();
+    });
+
+    it("本文ブロックの類題は新しい問題として元の問題の直後に追加される", function testContentInsert() {
+        const worksheet = createWorksheet();
+        const problem = worksheet.problems[0]!;
+        const block = createRichTextBlock();
+        block.document = similarMathDoc("3x+5=11");
+        problem.contents = [block];
+        useEditorStore.getState().clear();
+        useEditorStore.getState().initialize(worksheet);
+        const view = render(<ProblemCard worksheet={worksheet} problem={problem} index={0} displayNumber="1." selected selectedContentId={block.id} onSelect={vi.fn()} onSelectContent={vi.fn()} onCommit={useEditorStore.getState().commit} onMutate={vi.fn()} onAddImage={vi.fn()} onUpdateImage={vi.fn()} assetUrls={new Map()} onToast={vi.fn()}/>);
+        fireEvent.click(view.getByRole("button", { name: "類題を作る" }));
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        fireEvent.click(view.getByRole("button", { name: "挿入" }));
+        expect(useEditorStore.getState().worksheet!.problems).toHaveLength(4);
+        useEditorStore.getState().undo();
+        expect(useEditorStore.getState().worksheet!.problems).toHaveLength(1);
+    });
+});

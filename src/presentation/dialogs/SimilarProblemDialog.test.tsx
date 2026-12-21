@@ -1,0 +1,200 @@
+import { fireEvent, render, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { PAID_FEATURE_NOTICE, type LicenseState } from "../../application/feature-gate/feature-gate";
+import { STRUCTURE_LIMITS } from "../../domain/worksheet/structure-limits";
+import type { SubQuestionGroupBlock, Worksheet } from "../../domain/worksheet/worksheet";
+import type { WorksheetCommandResult } from "../../domain/worksheet/worksheet.commands";
+import { createSubQuestion, createSubQuestionGroup, createWorksheet } from "../../domain/worksheet/worksheet.defaults";
+import { SimilarProblemDialog, type SimilarProblemOrigin } from "./SimilarProblemDialog";
+
+// --------------------
+// テスト用の部品
+// --------------------
+
+/**
+ * 文と数式1つを持つ文書を作る。
+ *
+ * @param latex 数式のLaTeX
+ * @param text 数式の前に置く文
+ * @returns 文書
+ */
+function mathDoc(latex: string, text: string) {
+    return {
+        type: "doc" as const,
+        content: [
+            {
+                type: "paragraph" as const,
+                attrs: { textAlign: "left" as const },
+                content: [
+                    { type: "text" as const, text },
+                    { type: "inlineMath" as const, attrs: { latex, textSize: "large" as const } },
+                ],
+            },
+        ],
+    };
+}
+
+/**
+ * 小問を1つ持つプリントを作る。
+ *
+ * @param latex 小問の数式
+ * @param text 小問の文
+ * @param extraItems 同じグループに足す空の小問の数
+ * @returns プリントと起点
+ */
+function makeWorksheet(latex: string, text: string, extraItems = 0): { worksheet: Worksheet; origin: SimilarProblemOrigin } {
+    const worksheet = createWorksheet();
+    const problem = worksheet.problems[0]!;
+    const group: SubQuestionGroupBlock = createSubQuestionGroup();
+    group.items = [createSubQuestion()];
+    group.items[0]!.content = mathDoc(latex, text);
+    for (let index = 0; index < extraItems; index += 1) group.items.push(createSubQuestion());
+    problem.contents = [group];
+    return { worksheet, origin: { kind: "subQuestion", problemId: problem.id, groupId: group.id, subQuestionId: group.items[0]!.id } };
+}
+
+/**
+ * ダイアログを描画する。
+ *
+ * @param options 数式・文・ライセンスなど
+ * @returns 描画結果と、各操作の関数
+ */
+function renderDialog(options: { latex?: string; text?: string; license?: LicenseState; extraItems?: number } = {}) {
+    const { worksheet, origin } = makeWorksheet(options.latex ?? "3x+5=11", options.text ?? "次の方程式を解きなさい。", options.extraItems);
+    const onInsert = vi.fn<(label: string, result: WorksheetCommandResult) => void>();
+    const onClose = vi.fn();
+    /**
+     * テスト用のプリントを返す。
+     *
+     * @returns プリント
+     */
+    function getWorksheet(): Worksheet {
+        return worksheet;
+    }
+    const view = render(<SimilarProblemDialog origin={origin} getWorksheet={getWorksheet} onInsert={onInsert} onClose={onClose} license={options.license ?? "free"} initialSeed={1000}/>);
+    return { view, worksheet, origin, onInsert, onClose };
+}
+
+// --------------------
+// テスト
+// --------------------
+
+describe("SimilarProblemDialog", function defineSuite() {
+    it("判定した型を表示し、答え付きの候補を無料版の上限まで生成する", function testGenerate() {
+        const { view } = renderDialog();
+        expect(view.getByText(/一次方程式として認識しました/)).toBeInTheDocument();
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        expect(view.getAllByTestId("similar-candidate")).toHaveLength(3);
+        expect(view.getByRole("combobox", { name: "個数" })).toHaveValue("3");
+    });
+
+    it("無料版では標準・発展を無効にし、有料版の案内を出す", function testFreeDifficulty() {
+        const { view } = renderDialog({ license: "free" });
+        expect(view.getByLabelText("基礎")).toBeEnabled();
+        expect(view.getByLabelText("標準")).toBeDisabled();
+        expect(view.getByLabelText("発展")).toBeDisabled();
+        expect(view.getAllByText(PAID_FEATURE_NOTICE).length).toBeGreaterThan(0);
+    });
+
+    it("A/B版を表示するが常に無効にし、有料版でも案内を添える", function testAbVersion() {
+        const { view } = renderDialog({ license: "paid" });
+        expect(view.getByLabelText("A/B版")).toBeDisabled();
+        expect(view.getAllByText(PAID_FEATURE_NOTICE).length).toBeGreaterThan(0);
+        expect(view.getByLabelText("標準")).toBeEnabled();
+    });
+
+    it("有料版では個数を30まで選べる", function testPaidCount() {
+        const { view } = renderDialog({ license: "paid" });
+        const options = within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option");
+        expect(options).toHaveLength(30);
+        expect(view.getByRole("combobox", { name: "個数" })).toHaveValue("6");
+    });
+
+    it("無料版の個数は3までで、理由と有料版の案内を表示する", function testFreeCount() {
+        const { view } = renderDialog({ license: "free" });
+        expect(within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option")).toHaveLength(3);
+        expect(view.getByText(/無料版の上限は3問です/)).toBeInTheDocument();
+    });
+
+    it("未対応の式では理由を出し、生成を無効にする", function testUnsupported() {
+        const { view } = renderDialog({ latex: "x^3+1=0" });
+        expect(view.getByText(/この形はまだ類題を作れません/)).toBeInTheDocument();
+        expect(view.getByRole("button", { name: "生成" })).toBeDisabled();
+    });
+
+    it("小問グループの残り枠が小さいと個数を制限し、理由を表示する", function testCapacity() {
+        const { view } = renderDialog({ license: "paid", extraItems: STRUCTURE_LIMITS.subQuestionsPerGroup - 3 });
+        expect(within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option")).toHaveLength(2);
+        expect(view.getByText(/プリントの上限のため、あと2問まで/)).toBeInTheDocument();
+    });
+
+    it("残り枠が0なら挿入を無効にして理由を表示する", function testNoCapacity() {
+        const { view } = renderDialog({ license: "paid", extraItems: STRUCTURE_LIMITS.subQuestionsPerGroup - 1 });
+        expect(view.getByText(/これ以上追加できません/)).toBeInTheDocument();
+        expect(view.getByRole("button", { name: "挿入" })).toBeDisabled();
+        expect(view.getByRole("button", { name: "生成" })).toBeDisabled();
+    });
+
+    it("難易度を変えると範囲が既定へ戻り、範囲の矛盾は理由を出して生成を無効にする", function testRanges() {
+        const { view } = renderDialog({ license: "paid" });
+        fireEvent.change(view.getByLabelText("係数の絶対値の最大"), { target: { value: "2" } });
+        fireEvent.change(view.getByLabelText("係数の絶対値の最小"), { target: { value: "5" } });
+        expect(view.getByText(/最小値が最大値以下/)).toBeInTheDocument();
+        expect(view.getByRole("button", { name: "生成" })).toBeDisabled();
+        fireEvent.click(view.getByLabelText("標準"));
+        expect(view.queryByText(/最小値が最大値以下/)).not.toBeInTheDocument();
+        expect((view.getByLabelText("係数の絶対値の最大") as HTMLInputElement).value).not.toBe("2");
+        expect(view.getByRole("button", { name: "生成" })).toBeEnabled();
+    });
+
+    it("作れる数が足りないときは件数と追加生成を表示し、0件でも空の一覧にしない", function testShortage() {
+        const { view } = renderDialog({ license: "free" });
+        // 係数・定数の範囲を1だけにして、重複除去で3問に届かないようにする
+        for (const name of ["係数の絶対値", "定数項の絶対値"]) {
+            fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "1" } });
+            fireEvent.change(view.getByLabelText(`${name}の最大`), { target: { value: "1" } });
+        }
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        expect(view.getByText(/問しか作れませんでした/)).toBeInTheDocument();
+        expect(view.getByText(/難易度や範囲が/)).toBeInTheDocument();
+        expect(view.getByRole("button", { name: "追加で生成" })).toBeInTheDocument();
+    });
+
+    it("除外した候補は一覧から消え、作り直しは同じ問題を出さない", function testExcludeRegenerate() {
+        const { view } = renderDialog({ license: "free" });
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        const before = view.getAllByTestId("similar-candidate").map(function text(item) { return item.textContent; });
+        fireEvent.click(within(view.getAllByTestId("similar-candidate")[0]!).getByRole("button", { name: "作り直す" }));
+        const after = view.getAllByTestId("similar-candidate").map(function text(item) { return item.textContent; });
+        expect(after).toHaveLength(3);
+        expect(after[0]).not.toBe(before[0]);
+        expect(after.slice(1)).toEqual(before.slice(1));
+        fireEvent.click(within(view.getAllByTestId("similar-candidate")[1]!).getByRole("button", { name: "除外" }));
+        expect(view.getAllByTestId("similar-candidate")).toHaveLength(2);
+    });
+
+    it("挿入は onInsert を1回だけ呼び、除外していない候補だけを入れる", function testInsert() {
+        const { view, onInsert, onClose } = renderDialog({ license: "free" });
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        fireEvent.click(within(view.getAllByTestId("similar-candidate")[0]!).getByRole("button", { name: "除外" }));
+        fireEvent.click(view.getByRole("button", { name: "挿入" }));
+        expect(onInsert).toHaveBeenCalledTimes(1);
+        const [label, result] = onInsert.mock.calls[0]!;
+        expect(label).toBe("類題を挿入");
+        expect(result.ok).toBe(true);
+        const group = result.worksheet.problems[0]!.contents[0] as SubQuestionGroupBlock;
+        expect(group.items).toHaveLength(3);
+        expect(onClose).toHaveBeenCalledTimes(1);
+    });
+
+    it("挿入に失敗したら理由を表示し、閉じない", function testInsertFailure() {
+        const { view, worksheet, onInsert, onClose } = renderDialog({ license: "free" });
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        // 生成後にプリントの小問が消えた状況を作る
+        (worksheet.problems[0]!.contents[0] as SubQuestionGroupBlock).items.shift();
+        fireEvent.click(view.getByRole("button", { name: "挿入" }));
+        expect(onInsert).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+        expect(view.getByRole("alert")).toHaveTextContent(/挿入できませんでした/);
+    });
+});
