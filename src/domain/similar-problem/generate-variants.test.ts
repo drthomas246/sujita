@@ -277,6 +277,26 @@ function rejectsUnnaturalTest(): void {
 }
 
 /**
+ * 答えに不自然な形がある候補は、検算の前に除かれることを確認する。
+ */
+function rejectsUnnaturalAnswerTest(): void {
+  /**
+   * 問題は自然だが、答えに係数1が出る問題を返す。
+   *
+   * @returns 答えが不自然な問題
+   */
+  function generateUnnaturalAnswer() {
+    return { problemLatex: "2x+3=5", answerLatex: "1x=1", internalAnswer: 1 };
+  }
+
+  const r = generateVariants(
+    req({ definition: makeDefinition({ generate: generateUnnaturalAnswer }) }),
+  );
+  expect(r.candidates).toHaveLength(0);
+  expect(r.rejectedByVerify).toBe(0);
+}
+
+/**
  * 要求した難易度と合わない問題は採用されないことを確認する。
  */
 function rejectsDifficultyMismatchTest(): void {
@@ -362,6 +382,7 @@ test(
 test("a throwing verify counts as rejectedByVerify", throwingVerifyTest);
 test("throwing definition functions never crash the run", throwingOthersTest);
 test("rejects unnatural latex", rejectsUnnaturalTest);
+test("rejects unnatural answer latex", rejectsUnnaturalAnswerTest);
 test("rejects difficulty mismatch", rejectsDifficultyMismatchTest);
 test("passes the requested difficulty to generate", passesDifficultyTest);
 test("excludes keys and duplicates", excludesKeysAndDuplicatesTest);

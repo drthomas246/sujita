@@ -98,7 +98,7 @@ function isCustomized(
 // --------------------
 
 /**
- * 類題を生成する。生成→不自然な形の除外→検算→難易度の一致→重複除去の順に通し、
+ * 類題を生成する。生成→不自然な形（問題・答え）の除外→検算→難易度の一致→重複除去の順に通し、
  * どれかで落ちたら引き直す。ただし雛形のパラメータが難易度の既定から調整されている場合は、
  * 難易度の一致を求めず、候補の難易度は問題から判定し直す。試行は `MAX_ATTEMPTS_PER_CANDIDATE × count` 回で打ち切る。
  *
@@ -124,7 +124,8 @@ export function generateVariants(request: GenerateRequest): GenerateResult {
       const generated = definition.generate(template, difficulty, rng);
       if (generated === null) continue;
       const { problemLatex, answerLatex, internalAnswer } = generated;
-      if (hasUnnaturalLatex(problemLatex)) continue;
+      // 答えに不自然な形（`1x` など）が出る候補も、問題と同じく除く
+      if (hasUnnaturalLatex(problemLatex) || hasUnnaturalLatex(answerLatex)) continue;
 
       let verified = false;
       try {
