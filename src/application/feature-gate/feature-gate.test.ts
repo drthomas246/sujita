@@ -56,20 +56,35 @@ function checkDefaultEnvironment() {
     expect(["free", "paid"]).toContain(currentLicenseState());
 }
 
-describe("feature-gate", function describeFeatureGate() {
-    it("free limits", function testFreeLimits() {
+describe("feature-gate", /**
+ * 「feature-gate」に関する全テストケースをまとめる。
+ */
+function describeFeatureGate() {
+    it("free limits", /**
+     * 無料版と有料版の上限と表示文言を確認する。
+     */
+    function testFreeLimits() {
         checkFreeLimits();
     });
 
-    it("dev switch only works in dev", function testDevSwitch() {
+    it("dev switch only works in dev", /**
+     * 開発用の有料切り替えが開発ビルドでだけ効くことを確認する。
+     */
+    function testDevSwitch() {
         checkDevSwitch();
     });
 
-    it("free denies every gated feature", function testEveryGatedFeature() {
+    it("free denies every gated feature", /**
+     * 無料版では全機能が使えないことを確認する。
+     */
+    function testEveryGatedFeature() {
         checkEveryGatedFeature();
     });
 
-    it("reads the environment when called without an argument", function testDefaultEnvironment() {
+    it("reads the environment when called without an argument", /**
+     * 引数なしでも有効なライセンス状態が返ることを確認する。
+     */
+    function testDefaultEnvironment() {
         checkDefaultEnvironment();
     });
 });
