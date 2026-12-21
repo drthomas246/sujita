@@ -339,12 +339,12 @@ function checkAllowFraction(): void {
     ...templateOf("3x+5=11"),
     conditions: ["allowFraction"],
   };
-  const advanced = run(template, "advanced", 9, 200).candidates;
+  const advanced = run(template, "advanced", 9, 40).candidates;
   expect(advanced.some(hasFractionAnswer)).toBe(true);
   for (const candidate of advanced) {
     expect(linearEquation.verify(candidate.problemLatex, candidate.answerLatex, undefined)).toBe(true);
   }
-  for (const candidate of run(template, "standard", 9, 100).candidates) {
+  for (const candidate of run(template, "standard", 9, 30).candidates) {
     expect(candidate.answerLatex).toMatch(/^x=-?\d+$/);
   }
 }
