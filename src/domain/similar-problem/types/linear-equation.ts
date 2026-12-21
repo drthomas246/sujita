@@ -372,7 +372,8 @@ function templateOf(
       termSigns: `${signsOf(left)}=${signsOf(right)}`,
     },
     parameters: defaultParameters("basic"),
-    conditions: ["integer"],
+    // 分数の答えは発展でだけ効く。既定で許しておき、発展を選ぶと仕様5.2「発展で分数」になるようにする
+    conditions: ["allowFraction"],
   };
 }
 
@@ -817,6 +818,16 @@ function defaultParametersOf(
   return defaultParameters(difficulty);
 }
 
+/**
+ * 先生が切り替えられる答えの条件。正の数はどの難易度でも、分数は発展でだけ生成に効く。
+ *
+ * @param difficulty 難易度
+ * @returns 画面に出す条件の並び
+ */
+function answerConditions(difficulty: Difficulty): readonly AnswerCondition[] {
+  return difficulty === "advanced" ? ["positive", "allowFraction"] : ["positive"];
+}
+
 /** 一次方程式 */
 export const linearEquation: ProblemTypeDefinition = {
   id: "linearEquation",
@@ -824,6 +835,7 @@ export const linearEquation: ProblemTypeDefinition = {
   keywords: ["解きなさい", "方程式", "xを求めなさい"],
   detect,
   defaultParameters: defaultParametersOf,
+  answerConditions,
   generate,
   verify,
   difficultyOf,

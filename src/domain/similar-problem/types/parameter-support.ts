@@ -1,5 +1,5 @@
 import type { MathNode } from "../ast";
-import type { Difficulty, ParameterRange, SimilarTemplate } from "../problem-type";
+import type { AnswerCondition, Difficulty, ParameterRange, SimilarTemplate } from "../problem-type";
 import type { Rng } from "../rng";
 
 // --------------------
@@ -126,4 +126,14 @@ export function coefficientAndConstantRanges(
       excludeZero: true,
     },
   ];
+}
+
+/**
+ * 答えの条件を読まない型の、画面に出す条件（常に空）。
+ *
+ * @param _difficulty 難易度（条件がないため使わない）
+ * @returns 空の並び
+ */
+export function noAnswerConditions(_difficulty: Difficulty): readonly AnswerCondition[] {
+  return [];
 }

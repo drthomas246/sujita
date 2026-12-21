@@ -7,6 +7,7 @@ import type {
   ProblemTypeDefinition,
   SimilarTemplate,
 } from "./problem-type";
+import { noAnswerConditions } from "./types/parameter-support";
 
 // --------------------
 // 補助関数
@@ -83,6 +84,7 @@ function fakeDefinition(
     keywords,
     detect: matchAlways,
     defaultParameters: noParameters,
+    answerConditions: noAnswerConditions,
     generate: generateNothing,
     verify: verifyNothing,
     difficultyOf: basicOnly,

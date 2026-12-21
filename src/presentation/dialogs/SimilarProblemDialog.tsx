@@ -49,7 +49,6 @@ const DIFFICULTY_OPTIONS: ReadonlyArray<{ value: Difficulty; label: string }> = 
 
 /** 答えの条件の表示名 */
 const CONDITION_LABELS: Readonly<Record<AnswerCondition, string>> = {
-    integer: "答えを整数にする",
     positive: "答えを正の数にする",
     allowFraction: "答えに分数を許す",
 };
@@ -307,6 +306,8 @@ export function SimilarProblemDialog(props: {
     const validation = option ? validateRanges(option.template.parameters, drafts) : null;
     const canGenerate = option !== null && validation?.ok === true && count > 0;
     const activeCandidates = candidates.slice(0, count);
+    // 画面に出す答えの条件は、選んだ難易度で生成に効くものだけにする
+    const shownConditions = option ? option.definition.answerConditions(difficulty) : [];
 
     /**
      * 選択中の型の元の問題の形に、入力した範囲と条件を反映した雛形を作る。
@@ -691,7 +692,7 @@ export function SimilarProblemDialog(props: {
     <div className="form-section">
       {option.template.parameters.map(renderRange)}
       {validation && !validation.ok && <p className="field-warning" role="alert">{validation.message}</p>}
-      {option.template.conditions.length > 0 && <div className="form-row"><span className="form-label">条件</span>{option.template.conditions.map(renderCondition)}</div>}
+      {shownConditions.length > 0 && <div className="form-row"><span className="form-label">条件</span>{shownConditions.map(renderCondition)}</div>}
     </div>
     <div className="form-section">
       <div className="form-row"><span className="form-label">難易度</span>{DIFFICULTY_OPTIONS.map(renderDifficulty)}</div>

@@ -91,7 +91,7 @@ function checkDetectShape(): void {
   const first = templateOf(ORIGINS[0] as string);
   expect(first).toMatchObject({
     typeId: "simultaneousEquations",
-    conditions: ["integer"],
+    conditions: [],
     shape: { variables: "x,y", unitCoefficients: 4, hasNegativeCoefficient: true },
   });
   expect(templateOf(ORIGINS[1] as string).shape).toMatchObject({

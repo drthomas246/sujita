@@ -11,6 +11,7 @@ import type {
   SimilarTemplate,
 } from "./problem-type";
 import type { Rng } from "./rng";
+import { noAnswerConditions } from "./types/parameter-support";
 
 // --------------------
 // テスト用の部品
@@ -113,6 +114,7 @@ function makeDefinition(
     keywords: [],
     detect,
     defaultParameters,
+    answerConditions: noAnswerConditions,
     generate,
     verify,
     difficultyOf,

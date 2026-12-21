@@ -25,15 +25,16 @@ import {
 import type { IntegerQuadratic, QuadraticFit } from "./equation-support";
 import {
   COEFFICIENT_KEY,
+  coefficientAndConstantRanges,
   CONSTANT_KEY,
+  drawNumber,
   FACTORED_ADVANCED_MIN,
   FACTORED_STANDARD_MIN,
-  MAX_DRAW_TRIES,
-  NUMBER_LIMIT,
-  coefficientAndConstantRanges,
-  drawNumber,
   findRange,
   gcd,
+  MAX_DRAW_TRIES,
+  noAnswerConditions,
+  NUMBER_LIMIT,
 } from "./parameter-support";
 
 // --------------------
@@ -684,7 +685,7 @@ function detect(statement: Statement): SimilarTemplate | null {
       signs: signsOf(read.quadratic),
     },
     parameters: coefficientAndConstantRanges("basic", CONSTANT_LABEL),
-    conditions: ["integer"],
+    conditions: [],
   };
 }
 
@@ -709,6 +710,7 @@ export const factoring: ProblemTypeDefinition = {
   keywords: ["因数分解しなさい", "因数分解"],
   detect,
   defaultParameters: defaultParametersOf,
+  answerConditions: noAnswerConditions,
   generate,
   verify,
   difficultyOf,

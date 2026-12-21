@@ -126,6 +126,32 @@ function candidateTexts(rows: HTMLElement[]): Array<string | null> {
     return texts;
 }
 
+/**
+ * 挿入結果の小問グループから、各小問の答えのLaTeXを取り出す。
+ *
+ * @param result onInsert に渡された挿入結果
+ * @returns 答えのLaTeXの並び（元の小問は除く）
+ */
+function insertedAnswers(result: WorksheetCommandResult): string[] {
+    const group = result.worksheet.problems[0]!.contents[0] as SubQuestionGroupBlock;
+    const answers: string[] = [];
+    for (const item of group.items.slice(1)) {
+        const paragraph = item.answerContent.content[0] as { content?: Array<{ attrs?: { latex?: string } }> } | undefined;
+        answers.push(paragraph?.content?.[0]?.attrs?.latex ?? "");
+    }
+    return answers;
+}
+
+/**
+ * 答えのLaTeXが分数を含むかを調べる。
+ *
+ * @param answer 答えのLaTeX
+ * @returns 分数を含めばtrue
+ */
+function hasFraction(answer: string): boolean {
+    return answer.includes("\\frac");
+}
+
 // --------------------
 // テスト
 // --------------------
@@ -381,5 +407,57 @@ describe("SimilarProblemDialog", /**
         } finally {
             detectFlags.ambiguous = false;
         }
+    });
+
+    it("答えの条件は生成で効くものだけを出し、正の数を選ぶと答えが正になる", /**
+         * 「答えの条件は生成で効くものだけを出し、正の数を選ぶと答えが正になる」という仕様を操作結果から検証する。
+         */
+        function testConditions() {
+        const { view, onInsert } = renderDialog({ license: "free" });
+        expect(view.queryByLabelText("答えを整数にする")).not.toBeInTheDocument();
+        expect(view.queryByLabelText("答えに分数を許す")).not.toBeInTheDocument();
+        const positive = view.getByLabelText("答えを正の数にする");
+        expect(positive).not.toBeChecked();
+        fireEvent.click(positive);
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        fireEvent.click(view.getByRole("button", { name: "挿入" }));
+        const answers = insertedAnswers(onInsert.mock.calls[0]![1]);
+        expect(answers).toHaveLength(3);
+        for (const answer of answers) expect(answer).toMatch(/^x=\d+$/u);
+    });
+
+    it("発展では分数の答えを既定で許し、外すと整数だけになる", /**
+         * 「発展では分数の答えを既定で許し、外すと整数だけになる」という仕様を操作結果から検証する。
+         */
+        function testAdvancedFraction() {
+        const first = renderDialog({ license: "paid" });
+        fireEvent.click(first.view.getByLabelText("発展"));
+        const allowFraction = first.view.getByLabelText("答えに分数を許す");
+        expect(allowFraction).toBeChecked();
+        fireEvent.change(first.view.getByRole("combobox", { name: "個数" }), { target: { value: "10" } });
+        fireEvent.click(first.view.getByRole("button", { name: "生成" }));
+        fireEvent.click(first.view.getByRole("button", { name: "挿入" }));
+        expect(insertedAnswers(first.onInsert.mock.calls[0]![1]).some(hasFraction)).toBe(true);
+        first.view.unmount();
+
+        const second = renderDialog({ license: "paid" });
+        fireEvent.click(second.view.getByLabelText("発展"));
+        fireEvent.click(second.view.getByLabelText("答えに分数を許す"));
+        fireEvent.change(second.view.getByRole("combobox", { name: "個数" }), { target: { value: "10" } });
+        fireEvent.click(second.view.getByRole("button", { name: "生成" }));
+        fireEvent.click(second.view.getByRole("button", { name: "挿入" }));
+        const answers = insertedAnswers(second.onInsert.mock.calls[0]![1]);
+        expect(answers.length).toBeGreaterThan(0);
+        expect(answers.some(hasFraction)).toBe(false);
+    });
+
+    it("答えの条件を読まない型では条件の欄を出さない", /**
+         * 「答えの条件を読まない型では条件の欄を出さない」という仕様を操作結果から検証する。
+         */
+        function testNoConditions() {
+        const { view } = renderDialog({ latex: "(-3)\\times4-6\\div(-2)", text: "次の計算をしなさい。" });
+        expect(view.getByText(/正負の数の四則として認識しました/)).toBeInTheDocument();
+        expect(view.queryByText("条件")).not.toBeInTheDocument();
+        expect(view.queryByRole("checkbox")).not.toBeInTheDocument();
     });
 });

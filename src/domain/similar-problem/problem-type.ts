@@ -27,8 +27,8 @@ export type ParameterRange = {
   excludeZero: boolean;
 };
 
-/** 答えの条件 */
-export type AnswerCondition = "integer" | "positive" | "allowFraction";
+/** 答えの条件（整数の答えは既定なので条件にしない） */
+export type AnswerCondition = "positive" | "allowFraction";
 
 /** 元の問題の形と、生成に使う範囲・条件 */
 export type SimilarTemplate = {
@@ -73,6 +73,11 @@ export type ProblemTypeDefinition = {
     template: SimilarTemplate,
     difficulty: Difficulty,
   ): ParameterRange[];
+  /**
+   * 指定の難易度で、先生が切り替えられる答えの条件（generate が template.conditions から実際に読むものだけ）。
+   * 画面はこの並びのチェックだけを出す。読む条件がない型は空を返す
+   */
+  answerConditions(difficulty: Difficulty): readonly AnswerCondition[];
   /**
    * 指定の難易度で1問作る。数は template.parameters の範囲から選び、
    * 難易度は構造（分数の混入など）だけを決める。作れなければ null

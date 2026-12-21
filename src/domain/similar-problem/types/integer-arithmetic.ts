@@ -22,6 +22,7 @@ import {
   toKey,
 } from "../rational";
 import type { Rational } from "../rational";
+import { noAnswerConditions } from "./parameter-support";
 
 // --------------------
 // 型定義
@@ -325,7 +326,7 @@ function templateOf(flat: FlatExpression): SimilarTemplate {
       termCount: countTerms(flat.operators),
     },
     parameters: defaultParameters("basic"),
-    conditions: ["integer"],
+    conditions: [],
   };
 }
 
@@ -799,6 +800,7 @@ export const integerArithmetic: ProblemTypeDefinition = {
   keywords: ["計算", "計算しなさい"],
   detect,
   defaultParameters: defaultParametersOf,
+  answerConditions: noAnswerConditions,
   generate,
   verify,
   difficultyOf,

@@ -138,7 +138,7 @@ test("detect reads the shape of the origin", checkDetectShape);
 function checkDetectShape(): void {
   expect(templateOf("3x+5=11")).toMatchObject({
     typeId: "linearEquation",
-    conditions: ["integer"],
+    conditions: ["allowFraction"],
     shape: {
       variable: "x",
       variableOnBothSides: false,
@@ -233,7 +233,7 @@ test.each(SEED_CASES)("seeds all verify: %s (%s, %i seeds)", checkSeeds);
 
 /**
  * どのシードでも1問作れ、検算を通り、不自然な形がなく、指定の難易度と一致し、
- * 答えが難易度の上限内の整数で、形が起点と同じであることを確かめる。
+ * 答えが難易度の上限内（基礎・標準は整数、発展は分母12以下の分数も可）で、形が起点と同じであることを確かめる。
  *
  * @param origin 起点の問題
  * @param difficulty 難易度
@@ -251,12 +251,28 @@ function checkSeeds(origin: string, difficulty: Difficulty, seeds: number): void
     expect(hasUnnaturalLatex(problemLatex)).toBe(false);
     expect(problemLatex).not.toMatch(/\+-|[^0-9.]0[a-z]/);
     expect(linearEquation.difficultyOf(problemLatex)).toBe(difficulty);
-    expect(answerLatex).toMatch(/^x=-?\d+$/);
-    const value = Number(answerLatex.slice(2));
+    const value = answerValue(answerLatex, difficulty);
     expect(Math.abs(value)).toBeLessThanOrEqual(limit);
     expect(value).not.toBe(0);
     expect(linearEquation.detect(stmt(problemLatex))?.shape).toEqual(template.shape);
   }
+}
+
+/**
+ * 答え `x=…` の値を読む。基礎・標準は整数だけ、発展は分母12以下の分数も受け付ける。
+ *
+ * @param answerLatex 答えの LaTeX
+ * @param difficulty 難易度
+ * @returns 答えの値（比較用の近似値）
+ */
+function answerValue(answerLatex: string, difficulty: Difficulty): number {
+  const pattern = difficulty === "advanced" ? /^x=(-?)(?:(\d+)|\\frac\{(\d+)\}\{(\d+)\})$/u : /^x=(-?)(\d+)$/u;
+  const match = pattern.exec(answerLatex);
+  expect(match, answerLatex).not.toBeNull();
+  const [, sign, whole, numerator, denominator] = match!;
+  if (denominator !== undefined) expect(Number(denominator)).toBeLessThanOrEqual(12);
+  const magnitude = whole !== undefined ? Number(whole) : Number(numerator) / Number(denominator);
+  return sign === "-" ? -magnitude : magnitude;
 }
 
 test("keeps variable on both sides", checkBothSides);
@@ -318,13 +334,14 @@ function checkSignsAndVariable(): void {
   }
 }
 
-test("integer condition yields integer answers", checkIntegerAnswers);
+test("without allowFraction the answers stay integers", checkIntegerAnswers);
 
 /**
- * 条件 integer の問題の答えが整数になることを確かめる。
+ * allowFraction を外すと、発展でも答えが整数になることを確かめる。
  */
 function checkIntegerAnswers(): void {
-  for (const candidate of run(templateOf("3x+5=11"), "advanced", 8, 200).candidates) {
+  const template: SimilarTemplate = { ...templateOf("3x+5=11"), conditions: [] };
+  for (const candidate of run(template, "advanced", 8, 200).candidates) {
     expect(candidate.answerLatex).toMatch(/^x=-?\d+$/);
   }
 }
@@ -540,4 +557,25 @@ function checkCanonicalKey(): void {
   expect(linearEquation.canonicalKey("3x+5=12")).not.toBe(a);
   expect(linearEquation.canonicalKey("11=3x+5")).not.toBe(a);
   expect(linearEquation.canonicalKey("3x+")).toBe("3x+");
+}
+
+test("advanced yields fraction answers with the detected conditions", checkDefaultFraction);
+
+/**
+ * 判定した雛形の条件のまま発展を選ぶと、分数の答えが現れることを確かめる（仕様5.2「発展で分数」）。
+ */
+function checkDefaultFraction(): void {
+  const advanced = run(templateOf("3x+5=11"), "advanced", 9, 40).candidates;
+  expect(advanced.some(hasFractionAnswer)).toBe(true);
+}
+
+test("answerConditions lists only the conditions generate reads", checkAnswerConditions);
+
+/**
+ * 画面に出す条件が、生成で効くものだけ（分数は発展だけ）であることを確かめる。
+ */
+function checkAnswerConditions(): void {
+  expect(linearEquation.answerConditions("basic")).toEqual(["positive"]);
+  expect(linearEquation.answerConditions("standard")).toEqual(["positive"]);
+  expect(linearEquation.answerConditions("advanced")).toEqual(["positive", "allowFraction"]);
 }

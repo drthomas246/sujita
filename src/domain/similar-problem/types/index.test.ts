@@ -1,5 +1,6 @@
 import { expect, test } from "vitest";
-import type { ProblemTypeDefinition } from "../problem-type";
+import { parseLatex } from "../latex-parser";
+import type { Difficulty, ProblemTypeDefinition } from "../problem-type";
 import { PROBLEM_TYPES } from "./index";
 
 // --------------------
@@ -57,5 +58,40 @@ function checkUnique(): void {
   expect(new Set(PROBLEM_TYPES.map(byLabel)).size).toBe(PROBLEM_TYPES.length);
   for (const definition of PROBLEM_TYPES) {
     expect(definition.label.length).toBeGreaterThan(0);
+  }
+}
+
+// --------------------
+// 答えの条件
+// --------------------
+
+/** 型ごとの、判定できる元の問題の例 */
+const SAMPLE_ORIGINS: Readonly<Record<string, string>> = {
+  integerArithmetic: "(-3)\\times4-6\\div(-2)",
+  linearExpression: "3x+5-2x",
+  linearEquation: "3x+5=11",
+  simultaneousEquations: "\\begin{cases}x+y=5\\\\x-y=1\\end{cases}",
+  expansion: "(x+3)(x-5)",
+  factoring: "x^2+5x+6",
+  quadraticEquation: "x^2+5x+6=0",
+};
+
+/** 難易度の一覧 */
+const DIFFICULTIES: readonly Difficulty[] = ["basic", "standard", "advanced"];
+
+test("conditions shown are only the ones generate reads", checkConditionsHonored);
+
+/**
+ * 一次方程式以外の型は、生成で読む答えの条件がないため、画面に出す条件も雛形の条件も空であることを確かめる。
+ */
+function checkConditionsHonored(): void {
+  for (const definition of PROBLEM_TYPES) {
+    const parsed = parseLatex(SAMPLE_ORIGINS[definition.id] ?? "");
+    if (!parsed.ok) throw new Error(`解析できません: ${definition.id}`);
+    const template = definition.detect(parsed.statement);
+    expect(template, definition.id).not.toBeNull();
+    if (definition.id === "linearEquation") continue;
+    expect(template!.conditions, definition.id).toEqual([]);
+    for (const difficulty of DIFFICULTIES) expect(definition.answerConditions(difficulty), definition.id).toEqual([]);
   }
 }

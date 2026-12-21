@@ -106,7 +106,7 @@ test("detect reads the kind of the origin", checkDetectShape);
 function checkDetectShape(): void {
   expect(templateOf("x^2-x-6=0")).toMatchObject({
     typeId: "quadraticEquation",
-    conditions: ["integer"],
+    conditions: [],
     shape: { variable: "x", kind: "general", leadingNotOne: false, signs: "+--" },
   });
   expect(templateOf("x^2-6x+9=0").shape).toMatchObject({ kind: "double-root", signs: "+-+" });

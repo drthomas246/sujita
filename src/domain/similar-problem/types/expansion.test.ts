@@ -104,7 +104,7 @@ test("detect reads the formula kind of the origin", checkDetectShape);
 function checkDetectShape(): void {
   expect(templateOf("(x+3)(x-5)")).toMatchObject({
     typeId: "expansion",
-    conditions: ["integer"],
+    conditions: [],
     shape: { variable: "x", kind: "sum-product", signs: "+-", leadingNotOne: false },
   });
   expect(templateOf("(2x-1)^2").shape).toMatchObject({

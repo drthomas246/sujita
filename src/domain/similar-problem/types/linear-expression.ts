@@ -13,7 +13,7 @@ import type {
 import type { Rng } from "../rng";
 import { add, equals, isRationalValue, mul, rational } from "../rational";
 import type { Rational } from "../rational";
-import { drawNumber, positiveInteger } from "./parameter-support";
+import { drawNumber, noAnswerConditions, positiveInteger } from "./parameter-support";
 
 // --------------------
 // 型定義
@@ -298,7 +298,7 @@ function templateOf(variable: string, terms: readonly TermSkeleton[]): SimilarTe
       termSigns: signs,
     },
     parameters: defaultParameters("basic"),
-    conditions: ["integer"],
+    conditions: [],
   };
 }
 
@@ -748,6 +748,7 @@ export const linearExpression: ProblemTypeDefinition = {
   keywords: ["計算", "計算しなさい", "簡単にしなさい"],
   detect,
   defaultParameters: defaultParametersOf,
+  answerConditions: noAnswerConditions,
   generate,
   verify,
   difficultyOf,

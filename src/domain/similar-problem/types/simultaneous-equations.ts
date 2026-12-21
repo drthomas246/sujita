@@ -23,7 +23,7 @@ import {
 } from "../rational";
 import type { Rational } from "../rational";
 import { collectVariables, sideDifference } from "./equation-support";
-import { drawNumber, findRange, positiveInteger } from "./parameter-support";
+import { drawNumber, findRange, noAnswerConditions, positiveInteger } from "./parameter-support";
 
 // --------------------
 // 型定義
@@ -228,7 +228,7 @@ function templateOf(skeletons: readonly EquationSkeleton[]): SimilarTemplate {
       termSigns,
     },
     parameters: defaultParameters("basic"),
-    conditions: ["integer"],
+    conditions: [],
   };
 }
 
@@ -729,6 +729,7 @@ export const simultaneousEquations: ProblemTypeDefinition = {
   keywords: ["連立方程式", "解きなさい"],
   detect,
   defaultParameters: defaultParametersOf,
+  answerConditions: noAnswerConditions,
   generate,
   verify,
   difficultyOf,

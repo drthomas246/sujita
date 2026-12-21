@@ -89,7 +89,7 @@ test("detect reads the kind of the origin", checkDetectShape);
 function checkDetectShape(): void {
   expect(templateOf("x^2-2x-15")).toMatchObject({
     typeId: "factoring",
-    conditions: ["integer"],
+    conditions: [],
     shape: {
       variable: "x",
       kind: "sum-product",

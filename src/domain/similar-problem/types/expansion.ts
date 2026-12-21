@@ -22,11 +22,12 @@ import {
 import {
   COEFFICIENT_KEY,
   COEFFICIENT_MIN,
-  CONSTANT_KEY,
   coefficientAndConstantRanges,
-  MAX_DRAW_TRIES,
+  CONSTANT_KEY,
   drawNumber,
   findRange,
+  MAX_DRAW_TRIES,
+  noAnswerConditions,
   positiveInteger,
 } from "./parameter-support";
 
@@ -584,7 +585,7 @@ function detect(statement: Statement): SimilarTemplate | null {
       leadingNotOne: read.factors.some(isNonUnitFactor),
     },
     parameters: coefficientAndConstantRanges("basic", CONSTANT_LABEL),
-    conditions: ["integer"],
+    conditions: [],
   };
 }
 
@@ -619,6 +620,7 @@ export const expansion: ProblemTypeDefinition = {
   keywords: ["展開しなさい", "展開"],
   detect,
   defaultParameters: defaultParametersOf,
+  answerConditions: noAnswerConditions,
   generate,
   verify,
   difficultyOf,
