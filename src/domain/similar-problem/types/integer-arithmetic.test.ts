@@ -200,7 +200,7 @@ test("generate returns null for a foreign template", checkForeignTemplate);
 /**
  * 常に2を返す乱数の代わり。
  *
- * @returns 2
+ * @returns 固定値の2
  */
 function fixedInt(): number {
   return 2;
