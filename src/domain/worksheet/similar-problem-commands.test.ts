@@ -443,6 +443,195 @@ function checkAsProblemEdges() {
     expect(insertSimilarSubQuestionsAsProblem(worksheet, problemId, groupId, originId, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
 }
 
+// --------------------
+// 本文に混ざった解答色の答え・改ページ
+// --------------------
+
+/**
+ * 問題文・数式の後ろに、解答色の文字と数式で古い答えが入った文書を作る（編集画面が作る形）。
+ *
+ * @param latex 問題の数式のLaTeX
+ * @returns 「次の方程式を解きなさい。」・数式・解答色の「答え」と x=2 の文書
+ */
+function mathDocWithAnswer(latex: string) {
+    const doc = mathDoc(latex);
+    const paragraph = doc.content[0]!;
+    return {
+        type: "doc" as const,
+        content: [
+            {
+                ...paragraph,
+                content: [
+                    ...paragraph.content,
+                    { type: "text" as const, text: "答え", marks: [{ type: "answerColor" as const }] },
+                    { type: "inlineMath" as const, attrs: { latex: "x=2", textSize: "normal" as const, answerColor: true } },
+                ],
+            },
+        ],
+    };
+}
+
+/**
+ * 値の中に解答色の文字・ノードが残っているかを調べる。
+ *
+ * @param value たどる値
+ * @returns 解答色のものが1つでもあればtrue
+ */
+function containsAnswerColor(value: unknown): boolean {
+    if (Array.isArray(value)) return value.some(containsAnswerColor);
+    if (!value || typeof value !== "object") return false;
+    const node = value as { type?: unknown; attrs?: { answerColor?: unknown }; marks?: Array<{ type?: unknown }> };
+    if (node.attrs?.answerColor === true) return true;
+    if (node.type === "text" && node.marks?.some(isAnswerColorMark)) return true;
+    return Object.values(value).some(containsAnswerColor);
+}
+
+/**
+ * 文字装飾が解答色かを判定する。
+ *
+ * @param mark 文字装飾
+ * @returns 解答色ならtrue
+ */
+function isAnswerColorMark(mark: { type?: unknown }): boolean {
+    return mark.type === "answerColor";
+}
+
+/**
+ * 類題の答え以外（本文・解答欄の文書・兄弟ブロック）に解答色の内容が残らないことを確かめる。
+ *
+ * @param problem 確かめる問題
+ */
+function expectNoAnswerColorOutsideAnswers(problem: ProblemBlock) {
+    for (const block of problem.contents) {
+        if (block.type === "subQuestionGroup") {
+            for (const item of block.items) {
+                expect(containsAnswerColor(item.content)).toBe(false);
+                expect(containsAnswerColor(item.answerArea?.document)).toBe(false);
+            }
+        } else {
+            const value = block as { document?: unknown; answerArea?: { document?: unknown } };
+            expect(containsAnswerColor(value.document)).toBe(false);
+            expect(containsAnswerColor(value.answerArea?.document)).toBe(false);
+        }
+    }
+}
+
+/**
+ * 小問の本文・解答欄に解答色の古い答えがあっても、類題の小問に残らず、新しい答えだけが付くことを確認する。
+ */
+function checkSubQuestionDropsAnswerColored() {
+    const { worksheet, problemId, groupId, originId } = withSubQuestions(1);
+    const origin = itemsOf(worksheet, groupId)[0]!;
+    origin.content = mathDocWithAnswer("3x+5=11");
+    origin.answerArea = { style: "box", rows: 3, document: mathDocWithAnswer("3x+5=11"), answerDocument: mathDoc("x=2") };
+    const r = insertSimilarSubQuestions(worksheet, problemId, groupId, originId, [cand("4x-7=9", "x=4")]);
+    expect(r.ok).toBe(true);
+    const added = itemsOf(r.worksheet, groupId)[1]!;
+    expect(mathLatexes(added.content)).toEqual(["4x-7=9"]);
+    expect(JSON.stringify(added.content)).not.toContain("答え");
+    expect(containsAnswerColor(added.content)).toBe(false);
+    expect(containsAnswerColor(added.answerArea?.document)).toBe(false);
+    expect(mathLatexes(added.answerContent)).toEqual(["x=4"]);
+    expect(WorksheetSchema.safeParse(r.worksheet).success).toBe(true);
+}
+
+/**
+ * 問題の本文・兄弟ブロック・解答欄ブロックに解答色の古い答えがあっても、類題の問題に残らないことを確認する。
+ */
+function checkProblemDropsAnswerColored() {
+    const { worksheet, problemId, contentId } = withMathProblem();
+    const problem = worksheet.problems[0]!;
+    const block = problem.contents[0]!;
+    if (block.type !== "richText") throw new Error("richText ではありません");
+    block.document = mathDocWithAnswer("3x+5=11");
+    const sibling = createRichTextSibling();
+    sibling.document = mathDocWithAnswer("7+1");
+    const area = createAnswerAreaBlock();
+    area.answerArea.document = mathDocWithAnswer("2x=4");
+    problem.contents.push(sibling, area);
+    const r = insertSimilarProblems(worksheet, problemId, contentId, [cand("4x-7=9", "x=4")]);
+    expect(r.ok).toBe(true);
+    const added = r.worksheet.problems[1]!;
+    expectNoAnswerColorOutsideAnswers(added);
+    const target = added.contents[0]!;
+    if (target.type !== "richText") throw new Error("richText ではありません");
+    expect(mathLatexes(target.document)).toEqual(["4x-7=9"]);
+    expect(mathLatexes(target.answerDocument)).toEqual(["x=4"]);
+    expect(WorksheetSchema.safeParse(r.worksheet).success).toBe(true);
+}
+
+/**
+ * 小問の類題を新しい問題にするときも、本文・兄弟ブロックの解答色の古い答えが残らないことを確認する。
+ */
+function checkAsProblemDropsAnswerColored() {
+    const { worksheet, problemId, groupId, originId } = withMixedProblem();
+    const problem = worksheet.problems[0]!;
+    const origin = itemsOf(worksheet, groupId)[0]!;
+    origin.content = mathDocWithAnswer("3x+5=11");
+    for (const block of problem.contents) {
+        if (block.type === "richText") block.document = mathDocWithAnswer("7+1");
+        if (block.type === "answerArea") block.answerArea.document = mathDocWithAnswer("2x=4");
+    }
+    const r = insertSimilarSubQuestionsAsProblem(worksheet, problemId, groupId, originId, [cand("4x-7=9", "x=4")]);
+    expect(r.ok).toBe(true);
+    const added = r.worksheet.problems[1]!;
+    expectNoAnswerColorOutsideAnswers(added);
+    const group = added.contents.find(isGroupBlock);
+    expect(mathLatexes(group?.items[0]?.answerContent)).toEqual(["x=4"]);
+    expect(WorksheetSchema.safeParse(r.worksheet).success).toBe(true);
+}
+
+/**
+ * 内容ブロックが小問グループかを判定する。
+ *
+ * @param block 内容ブロック
+ * @returns 小問グループならtrue
+ */
+function isGroupBlock(block: ProblemBlock["contents"][number]): block is SubQuestionGroupBlock {
+    return block.type === "subQuestionGroup";
+}
+
+/**
+ * 内容ブロックが改ページかを判定する。
+ *
+ * @param block 内容ブロック
+ * @returns 改ページならtrue
+ */
+function isPageBreakBlock(block: ProblemBlock["contents"][number]): boolean {
+    return block.type === "pageBreak";
+}
+
+/**
+ * 改ページ付きの元の問題を複製しても、類題の問題に改ページが重ならないことを確認する。
+ */
+function checkCopiesDropPageBreaks() {
+    const single = withMathProblem();
+    const problem = single.worksheet.problems[0]!;
+    problem.pageBreakBefore = true;
+    problem.pageBreakAfter = true;
+    problem.contents.push({ id: createId(), type: "pageBreak" });
+    const r = insertSimilarProblems(single.worksheet, single.problemId, single.contentId, [cand("4x-7=9", "x=4"), cand("2x+1=5", "x=2")]);
+    expect(r.ok).toBe(true);
+    for (const added of r.worksheet.problems.slice(1, 3)) {
+        expect(added.pageBreakBefore).toBe(false);
+        expect(added.pageBreakAfter).toBe(false);
+        expect(added.contents.some(isPageBreakBlock)).toBe(false);
+    }
+    expect(r.worksheet.problems[0]!.pageBreakAfter).toBe(true);
+
+    const mixed = withMixedProblem();
+    const origin = mixed.worksheet.problems[0]!;
+    origin.pageBreakBefore = true;
+    origin.pageBreakAfter = true;
+    origin.contents.push({ id: createId(), type: "pageBreak" });
+    const asProblem = insertSimilarSubQuestionsAsProblem(mixed.worksheet, mixed.problemId, mixed.groupId, mixed.originId, [cand("4x-7=9", "x=4")]);
+    expect(asProblem.ok).toBe(true);
+    const copy = asProblem.worksheet.problems[1]!;
+    expect(copy.pageBreakBefore).toBe(false);
+    expect(copy.pageBreakAfter).toBe(false);
+    expect(copy.contents.some(isPageBreakBlock)).toBe(false);
+}
+
 /**
  * このファイルのテストを登録する。
  */
@@ -458,6 +647,10 @@ function defineSuite() {
     it("insertSimilarSubQuestionsAsProblem adds one problem with the variants", checkAsProblemInsert);
     it("insertSimilarSubQuestionsAsProblem handles capacity, unknown ids, no math and empty candidates", checkAsProblemEdges);
     it("insertSimilarProblems handles capacity, unknown ids, no math and empty candidates", checkProblemEdges);
+    it("inserted sub-questions drop answer-colored old answers", checkSubQuestionDropsAnswerColored);
+    it("inserted problems drop answer-colored old answers in every block", checkProblemDropsAnswerColored);
+    it("sub-questions inserted as a problem drop answer-colored old answers", checkAsProblemDropsAnswerColored);
+    it("copied problems do not duplicate page breaks", checkCopiesDropPageBreaks);
 }
 
 describe("similar-problem-commands", defineSuite);

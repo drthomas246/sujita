@@ -1,3 +1,4 @@
+import { nodeUsesAnswerColor } from "../../domain/worksheet/rich-text";
 import type { BasicRichTextDocument } from "../../domain/worksheet/worksheet";
 
 // --------------------
@@ -27,7 +28,8 @@ function isMathNode(value: unknown): value is MathLikeNode {
 }
 
 /**
- * 文書を文書順にたどり、最初の数式ノードを返す。
+ * 文書を文書順にたどり、解答色ではない最初の数式ノードを返す。
+ * 解答色のノードは答えなので、その中身も含めて問題の数式としては扱わない。
  *
  * @param value たどる値（配列・ノード・文書）
  * @returns 最初の数式ノード。なければnull
@@ -41,6 +43,7 @@ function findMathNode(value: unknown): MathLikeNode | null {
         return null;
     }
     if (!value || typeof value !== "object") return null;
+    if (nodeUsesAnswerColor(value)) return null;
     if (isMathNode(value)) return value;
     for (const child of Object.values(value as Record<string, unknown>)) {
         const found = findMathNode(child);
@@ -50,7 +53,7 @@ function findMathNode(value: unknown): MathLikeNode | null {
 }
 
 /**
- * 文書中のすべての文字ノードの文字を文書順につなぐ。
+ * 文書中の解答色ではない文字ノードの文字を文書順につなぐ。
  *
  * @param value たどる値
  * @param parts 見つけた文字の入れ先
@@ -61,6 +64,7 @@ function collectText(value: unknown, parts: string[]): void {
         return;
     }
     if (!value || typeof value !== "object") return;
+    if (nodeUsesAnswerColor(value)) return;
     const node = value as { type?: unknown; text?: unknown };
     if (node.type === "text" && typeof node.text === "string") parts.push(node.text);
     for (const child of Object.values(value as Record<string, unknown>)) {
@@ -73,7 +77,7 @@ function collectText(value: unknown, parts: string[]): void {
 // --------------------
 
 /**
- * 文書の最初の数式（行内・ブロックのどちらでも）のLaTeXと、文書全体の文字を返す。
+ * 文書の解答色ではない最初の数式（行内・ブロックのどちらでも）のLaTeXと、解答色ではない文字を返す。
  *
  * @param document 調べる文書
  * @returns 最初の数式のLaTeXと、型の判定に使う周りの文字。数式がなければnull
@@ -87,7 +91,7 @@ export function findFirstMath(document: BasicRichTextDocument): { latex: string;
 }
 
 /**
- * 文書の最初の数式だけを差し替えた新しい文書を返す。ノード種別・文字サイズ・answerColor は元のまま保つ。
+ * 文書の解答色ではない最初の数式だけを差し替えた新しい文書を返す。ノード種別・文字サイズ・answerColor は元のまま保つ。
  *
  * @param document 元の文書（変更しない）
  * @param latex 差し替える数式のLaTeX

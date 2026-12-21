@@ -4,6 +4,8 @@ import { expect, test, type Page } from "@playwright/test";
 // 類題の元にする小問へ入れる文と数式
 const ORIGIN_TEXT = "次の方程式を解きなさい。";
 const ORIGIN_LATEX = "3x+5=11";
+// 元の小問の本文に解答色で書き込む古い答え（編集画面は答えを本文の解答色の文字として保存する）
+const ORIGIN_ANSWER = "答えx=2";
 
 /**
  * 一覧から新規プリントを作成し、編集画面が操作可能になるまで待機する。
@@ -19,7 +21,7 @@ async function openNewWorksheet(page: Page): Promise<void> {
 }
 
 /**
- * 最初の問題へ小問グループを追加し、最初の小問に文と数式を入力する。
+ * 最初の問題へ小問グループを追加し、最初の小問に文と数式、解答色の古い答えを入力する。
  *
  * @param page ブラウザー操作に使うPlaywrightページ
  * @returns 小問の入力が終わったときに解決するPromise
@@ -36,6 +38,13 @@ async function prepareOriginSubQuestion(page: Page): Promise<void> {
     await dialog.locator("math-field").evaluate(setMathFieldValue, ORIGIN_LATEX);
     await dialog.getByRole("button", { name: "挿入", exact: true }).click();
     await expect(dialog).toBeHidden();
+    // 古い答えを打ち込み、その文字だけを選んで解答色にする
+    await editor.click();
+    await page.keyboard.press("End");
+    await page.keyboard.type(ORIGIN_ANSWER);
+    for (let index = 0; index < ORIGIN_ANSWER.length; index += 1) await page.keyboard.press("Shift+ArrowLeft");
+    await page.locator(".subquestion-card").first().getByLabel("入力色").first().selectOption("answer");
+    await expect(editor.locator("span.answer-color").first()).toContainText(ORIGIN_ANSWER);
 }
 
 /**
@@ -77,9 +86,17 @@ async function similarProblemFlow({ page }) {
     // 小問が3つ増える
     await expect(page.locator(".subquestion-card")).toHaveCount(countBefore + 3);
 
-    // 解答付きプレビューに答えが出る
+    // 類題の小問の本文に、元の解答色の答えが残らない
+    const cards = page.locator(".subquestion-card");
+    for (let index = 1; index <= 3; index += 1) await expect(cards.nth(index)).not.toContainText("答え");
+
+    // 解答付きプレビューに答えが出て、古い答えは元の小問の1か所だけに出る
     await page.getByLabel("プレビューモード").selectOption("withAnswers");
-    await expect(page.locator(".preview-pane .preview-pages")).toContainText(/x\s*=\s*-?\d+/u);
+    const previewPages = page.locator(".preview-pane .preview-pages");
+    await expect(previewPages).toContainText(/x\s*=\s*-?\d+/u);
+    await expect(previewPages).toContainText("答え");
+    const previewText = await previewPages.innerText();
+    expect(previewText.split("答え").length - 1).toBe(1);
 
     // PDF出力が成功する
     await page.getByRole("button", { name: "PDF出力" }).click();

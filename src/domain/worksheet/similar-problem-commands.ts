@@ -1,5 +1,6 @@
 import { answerDocumentFor, findFirstMath, replaceFirstMath } from "../../application/similar-problem/replace-math";
 import type { Candidate } from "../similar-problem/problem-type";
+import { removeAnswerColoredContent } from "./rich-text";
 import { STRUCTURE_LIMITS } from "./structure-limits";
 import type { ContentBlock, ProblemBlock, SubQuestion, SubQuestionGroupBlock, Worksheet } from "./worksheet";
 import { emptyDocument } from "./worksheet.defaults";
@@ -52,13 +53,17 @@ function findGroup(worksheet: Worksheet, problemId: string, groupId: string): Su
 function buildSubQuestion(origin: SubQuestion, candidate: Candidate): SubQuestion {
     const copy = structuredClone(origin);
     replaceEntityIds(copy);
-    copy.content = replaceFirstMath(origin.content, candidate.problemLatex);
+    // 本文に解答色で混ざった元の答えは、類題で誤って印刷されないよう取り除いてから差し替える
+    copy.content = replaceFirstMath(removeAnswerColoredContent(copy.content), candidate.problemLatex);
     copy.answerContent = answerDocumentFor(candidate.answerLatex);
     copy.solution = null;
     // 元の小問の「番号を振り直す」設定は、複製に引き継ぐと番号が飛ぶため外す
     copy.numbering = { restartAt: null };
-    // 解答欄の答え文書に元の答えが残ると誤った答えが印刷されるため空にする
-    if (copy.answerArea) copy.answerArea.answerDocument = emptyDocument();
+    // 解答欄に残る元の答え（答え文書・解答色の内容）は誤った答えが印刷されるため取り除く
+    if (copy.answerArea) {
+        copy.answerArea.document = removeAnswerColoredContent(copy.answerArea.document);
+        copy.answerArea.answerDocument = emptyDocument();
+    }
     return copy;
 }
 
@@ -75,13 +80,47 @@ function hasMathDocument(content: ContentBlock | undefined): content is Extract<
 }
 
 /**
- * 内容ブロックに残る答えの文書を空にする（本文の document は残す）。
+ * 内容ブロックに残る元の答えを取り除く。答えの文書は空にし、本文の document からは解答色の内容だけを取り除く。
  *
- * @param block 答えを空にする内容ブロック
+ * @param block 答えを取り除く内容ブロック（その場で書き換える）
  */
 function clearBlockAnswers(block: ContentBlock): void {
     if (block.type === "richText" || block.type === "box") block.answerDocument = emptyDocument();
-    if (block.type === "answerArea") block.answerArea.answerDocument = emptyDocument();
+    if (block.type === "richText" || block.type === "box" || block.type === "goal") block.document = removeAnswerColoredContent(block.document);
+    if (block.type === "answerArea") {
+        block.answerArea.document = removeAnswerColoredContent(block.answerArea.document);
+        block.answerArea.answerDocument = emptyDocument();
+    }
+    if (block.type === "table") {
+        for (const row of block.rows) {
+            for (const cell of row.cells) cell.document = removeAnswerColoredContent(cell.document);
+        }
+    }
+}
+
+/**
+ * 内容ブロックが改ページかどうかを判定する。
+ *
+ * @param block 判定する内容ブロック
+ * @returns 改ページならtrue
+ */
+function isPageBreak(block: ContentBlock): boolean {
+    return block.type === "pageBreak";
+}
+
+/**
+ * 複製した問題の改ページを外す。類題は元の問題の直後に並ぶため、改ページを引き継ぐと改ページが重なる。
+ *
+ * @param copy 複製した問題（その場で書き換える）
+ */
+function removePageBreaks(copy: ProblemBlock): void {
+    copy.pageBreakBefore = false;
+    copy.pageBreakAfter = false;
+    const kept: ContentBlock[] = [];
+    for (const block of copy.contents) {
+        if (!isPageBreak(block)) kept.push(block);
+    }
+    copy.contents = kept;
 }
 
 /**
@@ -106,18 +145,17 @@ function buildProblem(origin: ProblemBlock, contentId: string, candidate: Candid
     const copy = structuredClone(origin);
     const originIndex = origin.contents.findIndex(hasId(contentId));
     replaceEntityIds(copy);
+    // 本文ブロックに残る元の答え（答えの文書・解答色の内容）は、類題で誤って印刷されないよう取り除く
+    for (const block of copy.contents) clearBlockAnswers(block);
     const target = copy.contents[originIndex];
     if (hasMathDocument(target)) {
         target.document = replaceFirstMath(target.document, candidate.problemLatex);
         if (target.type !== "goal") target.answerDocument = answerDocumentFor(candidate.answerLatex);
     }
-    // 対象以外の本文ブロックに残る元の答えは、類題で誤って印刷されないよう空にする
-    for (let index = 0; index < copy.contents.length; index += 1) {
-        if (index !== originIndex) clearBlockAnswers(copy.contents[index]!);
-    }
     copy.solution = null;
     // 元の問題の「番号を振り直す」設定は、複製に引き継ぐと番号が飛ぶため外す
     copy.numbering = { ...copy.numbering, restartAt: null };
+    removePageBreaks(copy);
     return copy;
 }
 
@@ -254,7 +292,7 @@ export function insertSimilarSubQuestionsAsProblem(
             for (const candidate of candidates) block.items.push(buildSubQuestion(origin, candidate));
             keptContents.push(block);
         } else if (!isSubQuestionGroup(block)) {
-            // 対象外の本文ブロックに残る元の答えは、類題で誤って印刷されないよう空にする
+            // 対象外の本文ブロックに残る元の答えは、類題で誤って印刷されないよう取り除く
             clearBlockAnswers(block);
             keptContents.push(block);
         }
@@ -263,6 +301,7 @@ export function insertSimilarSubQuestionsAsProblem(
     copy.solution = null;
     // 元の問題の「番号を振り直す」設定は、複製に引き継ぐと番号が飛ぶため外す
     copy.numbering = { ...copy.numbering, restartAt: null };
+    removePageBreaks(copy);
     worksheet.problems.splice(problemIndex + 1, 0, copy);
     return { ok: true, worksheet: touch(worksheet) };
 }

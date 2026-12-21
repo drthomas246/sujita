@@ -12,10 +12,11 @@ import { answerDocumentFor, findFirstMath, replaceFirstMath } from "./replace-ma
  *
  * @param latex 数式のLaTeX
  * @param textSize 文字サイズ
+ * @param answerColor 解答色にするか
  * @returns 行内数式ノード
  */
-function math(latex: string, textSize: "small" | "normal" | "large" | "xLarge" = "normal") {
-    return { type: "inlineMath" as const, attrs: { latex, textSize, answerColor: true } };
+function math(latex: string, textSize: "small" | "normal" | "large" | "xLarge" = "normal", answerColor = false) {
+    return { type: "inlineMath" as const, attrs: { latex, textSize, answerColor } };
 }
 
 /**
@@ -88,11 +89,36 @@ function checkKeepsSurroundingText() {
 function checkKeepsNodeAttrs() {
     const doc: BasicRichTextDocument = {
         type: "doc",
-        content: [{ type: "blockMath", attrs: { latex: "a", textSize: "large", answerColor: true } }],
+        content: [{ type: "blockMath", attrs: { latex: "a", textSize: "large", answerColor: false } }],
     };
     const out = replaceFirstMath(doc, "b");
-    expect(out.content[0]).toEqual({ type: "blockMath", attrs: { latex: "b", textSize: "large", answerColor: true } });
+    expect(out.content[0]).toEqual({ type: "blockMath", attrs: { latex: "b", textSize: "large", answerColor: false } });
     expect(mathLatexes(doc)).toEqual(["a"]);
+}
+
+/**
+ * 解答色の数式・文字は問題の数式として扱わず、差し替えにも周りの文字にも使わないことを確認する。
+ */
+function checkSkipsAnswerColored() {
+    const doc: BasicRichTextDocument = {
+        type: "doc",
+        content: [
+            {
+                type: "paragraph",
+                attrs: { textAlign: "left" },
+                content: [
+                    math("x=2", "normal", true),
+                    { type: "text", text: "次の方程式を解きなさい。" },
+                    { type: "text", text: "答え", marks: [{ type: "answerColor" }] },
+                    math("3x+5=11"),
+                ],
+            },
+        ],
+    };
+    expect(findFirstMath(doc)).toEqual({ latex: "3x+5=11", surroundingText: "次の方程式を解きなさい。" });
+    expect(mathLatexes(replaceFirstMath(doc, "4x-7=9"))).toEqual(["x=2", "4x-7=9"]);
+    const answerOnly = docWith("答えだけ", math("x=2", "normal", true));
+    expect(findFirstMath(answerOnly)).toBeNull();
 }
 
 /**
@@ -130,6 +156,7 @@ function defineSuite() {
     it("keeps surrounding text and replaces only the first math", checkKeepsSurroundingText);
     it("keeps node type and attrs and does not mutate the input", checkKeepsNodeAttrs);
     it("returns the document unchanged when there is no math", checkNoMath);
+    it("skips answer-colored math and text", checkSkipsAnswerColored);
     it("findFirstMath returns the first latex and the plain text", checkFindFirstMath);
     it("answerDocumentFor builds one paragraph with one inline math", checkAnswerDocument);
 }
