@@ -197,7 +197,7 @@ function checkDetectParameters(): void {
  * パラメータの key を取り出す。
  *
  * @param parameter パラメータ
- * @returns key
+ * @returns キー名
  */
 function keyOfParameter(parameter: { key: string }): string {
   return parameter.key;
