@@ -46,7 +46,7 @@ function cloneImplementation1<T>(value: T): T {
  * @param worksheet 処理対象となるプリント
  * @returns 処理対象となるプリント
  */
-function touch(worksheet: Worksheet): Worksheet {
+export function touch(worksheet: Worksheet): Worksheet {
     worksheet.updatedAt = new Date().toISOString();
     return worksheet;
 }

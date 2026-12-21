@@ -3,7 +3,7 @@ import type { Candidate } from "../similar-problem/problem-type";
 import { STRUCTURE_LIMITS } from "./structure-limits";
 import type { ProblemBlock, SubQuestion, SubQuestionGroupBlock, Worksheet } from "./worksheet";
 import { WorksheetSchema } from "./worksheet.schema";
-import { createId, createProblem, createSubQuestion, createSubQuestionGroup, createWorksheet } from "./worksheet.defaults";
+import { createAnswerAreaBlock, createId, createProblem, createSubQuestion, createSubQuestionGroup, createWorksheet } from "./worksheet.defaults";
 import {
     insertSimilarProblems,
     insertSimilarSubQuestions,
@@ -276,6 +276,72 @@ function checkProblemEdges() {
 }
 
 /**
+ * 対象以外の本文・解答欄に残る元の答えが、挿入した問題すべてで空になることを確認する。
+ */
+function checkProblemClearsSiblingAnswers() {
+    const { worksheet, problemId, contentId } = withMathProblem();
+    const problem = worksheet.problems[0]!;
+    const sibling = createRichTextSibling();
+    const area = createAnswerAreaBlock();
+    area.answerArea.answerDocument = mathDoc("x=9");
+    problem.contents.push(sibling, area);
+    const r = insertSimilarProblems(worksheet, problemId, contentId, [cand("a", "x=1"), cand("b", "x=2")]);
+    expect(r.ok).toBe(true);
+    for (const copy of [r.worksheet.problems[1]!, r.worksheet.problems[2]!]) {
+        expect(mathLatexes([copy.contents[1], copy.contents[2]].map(answerPartsOf))).toEqual([]);
+        expect(mathLatexes(copy.contents[1] && "document" in copy.contents[1] ? copy.contents[1].document : null)).toEqual(["7+1"]);
+    }
+    expect(WorksheetSchema.safeParse(r.worksheet).success).toBe(true);
+}
+
+/**
+ * 小問グループを持つ問題は何も変えずに拒否されることを確認する。
+ */
+function checkProblemWithSubQuestionsRejected() {
+    const { worksheet, problemId, contentId } = withMathProblem();
+    worksheet.problems[0]!.contents.push(createSubQuestionGroup());
+    const r = insertSimilarProblems(worksheet, problemId, contentId, manyCandidates(1));
+    expect(r).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(r.worksheet).toBe(worksheet);
+}
+
+/**
+ * 元の小問に数式がなければ NOT_FOUND で何も変えないことを確認する。
+ */
+function checkSubQuestionWithoutMathRejected() {
+    const { worksheet, problemId, groupId, originId } = withSubQuestions(2);
+    const items = itemsOf(worksheet, groupId);
+    items[0]!.content = { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "left" }, content: [{ type: "text", text: "文だけ" }] }] };
+    const r = insertSimilarSubQuestions(worksheet, problemId, groupId, originId, manyCandidates(1));
+    expect(r).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(r.worksheet).toBe(worksheet);
+}
+
+/**
+ * 答えの文書を持つ兄弟の本文ブロックを作る。
+ *
+ * @returns 本文に数式、答えにも数式を持つ richText ブロック
+ */
+function createRichTextSibling() {
+    const block = createProblem().contents[0]!;
+    if (block.type !== "richText") throw new Error("richText ではありません");
+    block.document = mathDoc("7+1");
+    block.answerDocument = mathDoc("8");
+    return block;
+}
+
+/**
+ * 内容ブロックの答え側の文書だけを取り出す。
+ *
+ * @param block 内容ブロック
+ * @returns 答え側の文書。持たなければnull
+ */
+function answerPartsOf(block: unknown) {
+    const value = block as { answerDocument?: unknown; answerArea?: { answerDocument?: unknown } } | undefined;
+    return value?.answerDocument ?? value?.answerArea?.answerDocument ?? null;
+}
+
+/**
  * このファイルのテストを登録する。
  */
 function defineSuite() {
@@ -284,6 +350,9 @@ function defineSuite() {
     it("limits count to remaining capacity", checkSubQuestionCapacity);
     it("returns NOT_FOUND for unknown ids and no-op for empty candidates", checkSubQuestionNotFoundAndEmpty);
     it("insertSimilarProblems adds problems right after the origin", checkInsertProblemsAfterOrigin);
+    it("insertSimilarProblems clears answers of sibling blocks", checkProblemClearsSiblingAnswers);
+    it("insertSimilarProblems rejects problems that contain sub-questions", checkProblemWithSubQuestionsRejected);
+    it("insertSimilarSubQuestions rejects an origin without math", checkSubQuestionWithoutMathRejected);
     it("insertSimilarProblems handles capacity, unknown ids, no math and empty candidates", checkProblemEdges);
 }
 

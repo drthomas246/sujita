@@ -3,7 +3,7 @@ import type { Candidate } from "../similar-problem/problem-type";
 import { STRUCTURE_LIMITS } from "./structure-limits";
 import type { ContentBlock, ProblemBlock, SubQuestion, SubQuestionGroupBlock, Worksheet } from "./worksheet";
 import { emptyDocument } from "./worksheet.defaults";
-import { replaceEntityIds, type WorksheetCommandResult } from "./worksheet.commands";
+import { replaceEntityIds, touch, type WorksheetCommandResult } from "./worksheet.commands";
 
 // --------------------
 // 内部の補助関数
@@ -75,6 +75,26 @@ function hasMathDocument(content: ContentBlock | undefined): content is Extract<
 }
 
 /**
+ * 内容ブロックに残る答えの文書を空にする（本文の document は残す）。
+ *
+ * @param block 答えを空にする内容ブロック
+ */
+function clearBlockAnswers(block: ContentBlock): void {
+    if (block.type === "richText" || block.type === "box") block.answerDocument = emptyDocument();
+    if (block.type === "answerArea") block.answerArea.answerDocument = emptyDocument();
+}
+
+/**
+ * 内容ブロックが小問グループかどうかを判定する。
+ *
+ * @param block 判定する内容ブロック
+ * @returns 小問グループならtrue
+ */
+function isSubQuestionGroup(block: ContentBlock): boolean {
+    return block.type === "subQuestionGroup";
+}
+
+/**
  * 元の問題の複製から、類題の問題を1つ作る。id・解説・古い答えは引き継がない。
  *
  * @param origin 元の問題
@@ -91,21 +111,14 @@ function buildProblem(origin: ProblemBlock, contentId: string, candidate: Candid
         target.document = replaceFirstMath(target.document, candidate.problemLatex);
         if (target.type !== "goal") target.answerDocument = answerDocumentFor(candidate.answerLatex);
     }
+    // 対象以外の本文ブロックに残る元の答えは、類題で誤って印刷されないよう空にする
+    for (let index = 0; index < copy.contents.length; index += 1) {
+        if (index !== originIndex) clearBlockAnswers(copy.contents[index]!);
+    }
     copy.solution = null;
     // 元の問題の「番号を振り直す」設定は、複製に引き継ぐと番号が飛ぶため外す
     copy.numbering = { ...copy.numbering, restartAt: null };
     return copy;
-}
-
-/**
- * 更新日時を現在時刻にして返す。
- *
- * @param worksheet 更新するプリント
- * @returns 更新日時を書き換えたプリント
- */
-function touch(worksheet: Worksheet): Worksheet {
-    worksheet.updatedAt = new Date().toISOString();
-    return worksheet;
 }
 
 // --------------------
@@ -155,7 +168,8 @@ export function insertSimilarSubQuestions(
 ): WorksheetCommandResult {
     const sourceGroup = findGroup(source, problemId, groupId);
     const origin = sourceGroup?.items.find(hasId(originSubQuestionId));
-    if (!sourceGroup || !origin) return { ok: false, worksheet: source, code: "NOT_FOUND" };
+    // 元の小問の本文に数式がなければ、古い文に新しい答えが付くため差し替えない
+    if (!sourceGroup || !origin || !findFirstMath(origin.content)) return { ok: false, worksheet: source, code: "NOT_FOUND" };
     if (candidates.length === 0) return { ok: true, worksheet: source };
     if (sourceGroup.items.length + candidates.length > STRUCTURE_LIMITS.subQuestionsPerGroup) {
         return { ok: false, worksheet: source, code: "STRUCTURE_LIMIT_EXCEEDED" };
@@ -185,7 +199,9 @@ export function insertSimilarProblems(
     const originIndex = source.problems.findIndex(hasId(originProblemId));
     const origin = source.problems[originIndex];
     const target = origin?.contents.find(hasId(contentId));
-    if (!origin || !hasMathDocument(target)) return { ok: false, worksheet: source, code: "NOT_FOUND" };
+    // 小問を持つ問題は対象外（仕様6.10）。複製すると小問の古い答え・解説が残るため何も変えず NOT_FOUND を返す
+    const hasSubQuestions = origin?.contents.some(isSubQuestionGroup) ?? false;
+    if (!origin || hasSubQuestions || !hasMathDocument(target)) return { ok: false, worksheet: source, code: "NOT_FOUND" };
     if (candidates.length === 0) return { ok: true, worksheet: source };
     if (source.problems.length + candidates.length > STRUCTURE_LIMITS.problemsPerWorksheet) {
         return { ok: false, worksheet: source, code: "STRUCTURE_LIMIT_EXCEEDED" };
