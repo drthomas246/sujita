@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { expect, test } from "vitest";
 import {
   add,
   compare,
@@ -17,90 +17,158 @@ import {
 // --------------------
 // 生成と約分
 // --------------------
-describe("rational の生成", () => {
-  test("reduces and normalizes sign", () => {
-    expect(rational(6, -8)).toEqual({ num: -3n, den: 4n });
-  });
 
-  test("accepts bigint arguments", () => {
-    expect(rational(10n, 4n)).toEqual({ num: 5n, den: 2n });
-  });
+/**
+ * 符号を分子へ寄せ、約分されることを確認する。
+ */
+function reducesAndNormalizesSignTest(): void {
+  expect(rational(6, -8)).toEqual({ num: -3n, den: 4n });
+}
 
-  test("defaults denominator to 1", () => {
-    expect(rational(7)).toEqual({ num: 7n, den: 1n });
-  });
+/**
+ * BigInt の引数も約分されることを確認する。
+ */
+function acceptsBigIntArgumentsTest(): void {
+  expect(rational(10n, 4n)).toEqual({ num: 5n, den: 2n });
+}
 
-  test("rejects zero denominator", () => {
-    expect(() => rational(1, 0)).toThrow(RangeError);
-  });
+/**
+ * 分母を省略したとき1として扱われることを確認する。
+ */
+function defaultsDenominatorToOneTest(): void {
+  expect(rational(7)).toEqual({ num: 7n, den: 1n });
+}
 
-  test("rejects unsafe number arguments", () => {
-    expect(() => rational(1.5)).toThrow(RangeError);
-    expect(() => rational(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
-  });
-});
+/**
+ * 分母が0の有理数を作ると例外になることを確認する。
+ */
+function rejectsZeroDenominatorTest(): void {
+  expect(() => rational(1, 0)).toThrow(RangeError);
+}
+
+/**
+ * 安全な整数でない number を受け付けないことを確認する。
+ */
+function rejectsUnsafeNumberArgumentsTest(): void {
+  expect(() => rational(1.5)).toThrow(RangeError);
+  expect(() => rational(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+}
+
+test("reduces and normalizes sign", reducesAndNormalizesSignTest);
+test("accepts bigint arguments", acceptsBigIntArgumentsTest);
+test("defaults denominator to 1", defaultsDenominatorToOneTest);
+test("rejects zero denominator", rejectsZeroDenominatorTest);
+test("rejects unsafe number arguments", rejectsUnsafeNumberArgumentsTest);
 
 // --------------------
 // 四則演算
 // --------------------
-describe("四則演算", () => {
-  test("adds exactly", () => {
-    expect(toKey(add(rational(1, 3), rational(1, 6)))).toBe("1/2");
-  });
 
-  test("subtracts exactly", () => {
-    expect(toKey(sub(rational(1, 2), rational(3, 4)))).toBe("-1/4");
-  });
+/**
+ * 分数の和が正確に求まることを確認する。
+ */
+function addsExactlyTest(): void {
+  expect(toKey(add(rational(1, 3), rational(1, 6)))).toBe("1/2");
+}
 
-  test("multiplies exactly", () => {
-    expect(toKey(mul(rational(-2, 3), rational(9, 4)))).toBe("-3/2");
-  });
+/**
+ * 分数の差が正確に求まることを確認する。
+ */
+function subtractsExactlyTest(): void {
+  expect(toKey(sub(rational(1, 2), rational(3, 4)))).toBe("-1/4");
+}
 
-  test("division by zero throws", () => {
-    expect(() => div(rational(1), rational(0))).toThrow(RangeError);
-  });
+/**
+ * 分数の積が正確に求まることを確認する。
+ */
+function multipliesExactlyTest(): void {
+  expect(toKey(mul(rational(-2, 3), rational(9, 4)))).toBe("-3/2");
+}
 
-  test("divides exactly", () => {
-    expect(toKey(div(rational(1, 2), rational(-3, 4)))).toBe("-2/3");
-  });
+/**
+ * 0での除算が RangeError になることを確認する。
+ */
+function divisionByZeroThrowsTest(): void {
+  expect(() => div(rational(1), rational(0))).toThrow(RangeError);
+}
 
-  test("negates", () => {
-    expect(toKey(neg(rational(3, 4)))).toBe("-3/4");
-  });
-});
+/**
+ * 分数の商が正確に求まることを確認する。
+ */
+function dividesExactlyTest(): void {
+  expect(toKey(div(rational(1, 2), rational(-3, 4)))).toBe("-2/3");
+}
+
+/**
+ * 符号反転が正しく行われることを確認する。
+ */
+function negatesTest(): void {
+  expect(toKey(neg(rational(3, 4)))).toBe("-3/4");
+}
+
+test("adds exactly", addsExactlyTest);
+test("subtracts exactly", subtractsExactlyTest);
+test("multiplies exactly", multipliesExactlyTest);
+test("division by zero throws", divisionByZeroThrowsTest);
+test("divides exactly", dividesExactlyTest);
+test("negates", negatesTest);
 
 // --------------------
 // 比較と判定
 // --------------------
-describe("比較と判定", () => {
-  test("pow and compare", () => {
-    expect(toKey(pow(rational(-2, 3), 3))).toBe("-8/27");
-    expect(compare(rational(-1, 2), rational(-1, 3))).toBe(-1);
-  });
 
-  test("pow with exponent zero is one", () => {
-    expect(toKey(pow(rational(5, 7), 0))).toBe("1");
-  });
+/**
+ * 累乗と大小比較が仕様どおりに動くことを確認する。
+ */
+function powAndCompareTest(): void {
+  expect(toKey(pow(rational(-2, 3), 3))).toBe("-8/27");
+  expect(compare(rational(-1, 2), rational(-1, 3))).toBe(-1);
+}
 
-  test("compare returns 0 and 1 correctly", () => {
-    expect(compare(rational(2, 3), rational(2, 3))).toBe(0);
-    expect(compare(rational(3, 4), rational(2, 3))).toBe(1);
-  });
+/**
+ * 指数0の累乗が1になることを確認する。
+ */
+function powWithZeroExponentIsOneTest(): void {
+  expect(toKey(pow(rational(5, 7), 0))).toBe("1");
+}
 
-  test("equals compares reduced values", () => {
-    expect(equals(rational(2, 4), rational(1, 2))).toBe(true);
-    expect(equals(rational(1, 2), rational(1, 3))).toBe(false);
-  });
+/**
+ * 大小比較が等しい・大きい場合に 0 と 1 を返すことを確認する。
+ */
+function compareReturnsZeroAndOneTest(): void {
+  expect(compare(rational(2, 3), rational(2, 3))).toBe(0);
+  expect(compare(rational(3, 4), rational(2, 3))).toBe(1);
+}
 
-  test("isInteger and isZero", () => {
-    expect(isInteger(rational(6, 3))).toBe(true);
-    expect(isInteger(rational(1, 2))).toBe(false);
-    expect(isZero(rational(0, 5))).toBe(true);
-    expect(isZero(rational(1, 5))).toBe(false);
-  });
+/**
+ * 等価判定が既約形で行われることを確認する。
+ */
+function equalsComparesReducedValuesTest(): void {
+  expect(equals(rational(2, 4), rational(1, 2))).toBe(true);
+  expect(equals(rational(1, 2), rational(1, 3))).toBe(false);
+}
 
-  test("toKey formats integers and fractions", () => {
-    expect(toKey(rational(5))).toBe("5");
-    expect(toKey(rational(-3, 4))).toBe("-3/4");
-  });
-});
+/**
+ * 整数判定と0判定が正しいことを確認する。
+ */
+function isIntegerAndIsZeroTest(): void {
+  expect(isInteger(rational(6, 3))).toBe(true);
+  expect(isInteger(rational(1, 2))).toBe(false);
+  expect(isZero(rational(0, 5))).toBe(true);
+  expect(isZero(rational(1, 5))).toBe(false);
+}
+
+/**
+ * 文字列化で整数と分数の形式が正しいことを確認する。
+ */
+function toKeyFormatsIntegersAndFractionsTest(): void {
+  expect(toKey(rational(5))).toBe("5");
+  expect(toKey(rational(-3, 4))).toBe("-3/4");
+}
+
+test("pow and compare", powAndCompareTest);
+test("pow with exponent zero is one", powWithZeroExponentIsOneTest);
+test("compare returns 0 and 1 correctly", compareReturnsZeroAndOneTest);
+test("equals compares reduced values", equalsComparesReducedValuesTest);
+test("isInteger and isZero", isIntegerAndIsZeroTest);
+test("toKey formats integers and fractions", toKeyFormatsIntegersAndFractionsTest);
