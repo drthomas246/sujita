@@ -293,6 +293,50 @@ function checkRoundTrip(): void {
 }
 
 // --------------------
+// 商の括弧と係数1
+// --------------------
+
+test("wraps only divsign quotients in a product", checkQuotientFactor);
+
+/**
+ * 積の因数になる商は、`\div` だけ括弧で囲み、`\frac` は囲まないことを確かめる。
+ */
+function checkQuotientFactor(): void {
+  expect(formatNode(exprOf("\\frac{x+1}{2}\\times3"))).toBe("\\frac{x+1}{2}\\times3");
+  expect(formatNode(exprOf("2\\times\\frac{1}{x+1}"))).toBe("2\\times\\frac{1}{x+1}");
+  expect(formatNode(exprOf("(6\\div2)\\times3"))).toBe("(6\\div2)\\times3");
+}
+
+test("drops a leading coefficient 1 and prints -x for -1", checkLeadingOne);
+
+/**
+ * 積の先頭の係数1を省き、係数-1は `-x` と書くことを確かめる。
+ */
+function checkLeadingOne(): void {
+  const one: MathNode = { kind: "number", value: rational(1) };
+  const minusOne: MathNode = { kind: "number", value: rational(-1) };
+  const x: MathNode = { kind: "variable", name: "x" };
+  const paren: MathNode = {
+    kind: "paren",
+    inner: { kind: "add", terms: [x, { kind: "number", value: rational(2) }] },
+  };
+  expect(formatNode({ kind: "mul", factors: [one, x], explicit: false })).toBe("x");
+  expect(formatNode({ kind: "mul", factors: [minusOne, x], explicit: false })).toBe("-x");
+  expect(formatNode({ kind: "mul", factors: [one, paren], explicit: false })).toBe("(x+2)");
+  expect(formatNode({ kind: "mul", factors: [minusOne, paren], explicit: false })).toBe("-(x+2)");
+  expect(
+    formatNode({
+      kind: "add",
+      terms: [{ kind: "number", value: rational(3) }, { kind: "mul", factors: [minusOne, x], explicit: false }],
+    }),
+  ).toBe("3-x");
+  // 数どうしの積の先頭の1は省かない
+  expect(formatNode({ kind: "mul", factors: [one, { kind: "number", value: rational(3) }], explicit: true })).toBe(
+    "1\\times3",
+  );
+}
+
+// --------------------
 // ランダムな往復検査
 // --------------------
 

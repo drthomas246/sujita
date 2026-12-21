@@ -371,6 +371,37 @@ function isNegatedDivision(node: MathNode): boolean {
 }
 
 /**
+ * `\div` で書かれた商かを判定する。
+ *
+ * @param node 判定する式
+ * @returns `\div` の商なら true
+ */
+function isDivisionSign(node: MathNode): boolean {
+  return node.kind === "div" && node.style === "divsign";
+}
+
+/**
+ * 先頭の係数1・-1を省いたときの接頭辞を返す。暗黙の掛け算で、直後の因数が文字か括弧で始まる場合だけ省ける。
+ *
+ * @param factors 因数
+ * @param explicit `\times` を書くか
+ * @returns 係数1なら空文字、係数-1なら `-`、省けないなら null
+ */
+function leadingUnitPrefix(factors: readonly MathNode[], explicit: boolean): string | null {
+  const [head, second] = factors;
+  if (explicit || head?.kind !== "number" || second === undefined || head.value.den !== 1n) {
+    return null;
+  }
+  if (head.value.num !== 1n && head.value.num !== -1n) {
+    return null;
+  }
+  if (!canJuxtapose(formatFactor(second, 1))) {
+    return null;
+  }
+  return head.value.num === 1n ? "" : "-";
+}
+
+/**
  * 積の因数を LaTeX にする。
  *
  * @param factor 因数
@@ -379,7 +410,8 @@ function isNegatedDivision(node: MathNode): boolean {
  */
 function formatFactor(factor: MathNode, index: number): string {
   const text = formatNode(factor);
-  if (factor.kind === "add" || factor.kind === "div" || isNegatedDivision(factor)) {
+  // `\frac` は括弧なしで読めるため、`\div` の商だけ囲む
+  if (factor.kind === "add" || isDivisionSign(factor) || isNegatedDivision(factor)) {
     return wrap(text);
   }
   if (index > 0 && startsWithMinus(text)) {
@@ -408,10 +440,14 @@ function canJuxtapose(right: string): boolean {
  */
 function formatProduct(factors: readonly MathNode[], explicit: boolean): string {
   let text = "";
+  const prefix = leadingUnitPrefix(factors, explicit);
   for (const [index, factor] of factors.entries()) {
+    if (index === 0 && prefix !== null) continue;
     const part = formatFactor(factor, index);
     if (index === 0) {
       text = part;
+    } else if (index === 1 && prefix !== null) {
+      text = `${prefix}${part}`;
     } else if (explicit || !canJuxtapose(part)) {
       text += `${COMMAND_TIMES}${spaceBefore(part)}${part}`;
     } else {

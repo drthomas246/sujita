@@ -22,6 +22,11 @@ function flagsUnnaturalFormsTest(): void {
     "x^{1}+2",
     "2^1",
     "=1x",
+    "1(x+2)",
+    "-1(x+2)",
+    "3+1(x+2)",
+    "x+1(x-1)",
+    "2-1(x+2)",
   ];
   for (const latex of unnatural) {
     expect(hasUnnaturalLatex(latex), latex).toBe(true);
@@ -47,6 +52,12 @@ function acceptsNaturalFormsTest(): void {
     "2.1x+3",
     "100x+10y",
     "-x+3",
+    "21(x+2)",
+    "x=1",
+    "\\frac{1}{2}(x+4)",
+    "10(x-1)",
+    "2.1(x+1)",
+    "(1+x)(x-1)",
   ];
   for (const latex of natural) {
     expect(hasUnnaturalLatex(latex), latex).toBe(false);
