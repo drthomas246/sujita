@@ -71,6 +71,15 @@ function makeDefinition(
   }
 
   /**
+   * 既定の範囲は okTemplate と同じとする。
+   *
+   * @returns okTemplate のパラメータ
+   */
+  function defaultParameters(): SimilarTemplate["parameters"] {
+    return okTemplate.parameters;
+  }
+
+  /**
    * 常に合格とする。
    *
    * @returns 常に true
@@ -103,6 +112,7 @@ function makeDefinition(
     label: "偽",
     keywords: [],
     detect,
+    defaultParameters,
     generate,
     verify,
     difficultyOf,
@@ -355,3 +365,42 @@ test("passes the requested difficulty to generate", passesDifficultyTest);
 test("excludes keys and duplicates", excludesKeysAndDuplicatesTest);
 test("returns partial results with shortage", partialShortageTest);
 test("count 0 returns empty", zeroCountTest);
+test("skips the difficulty guard for customized parameters", customizedAcceptsTest);
+test("customized impossible range reports shortage", customizedShortageTest);
+
+/**
+ * パラメータが既定から調整されているとき、難易度の不一致で捨てず、
+ * 候補の難易度を問題から判定し直すことを確認する。
+ */
+function customizedAcceptsTest(): void {
+  const narrow: SimilarTemplate = {
+    ...okTemplate,
+    parameters: [{ key: "a", label: "a", min: 2, max: 4, excludeZero: true }],
+  };
+  const r = generateVariants(
+    req({ template: narrow, difficulty: "advanced", count: 3 }),
+  );
+  expect(r.candidates).toHaveLength(3);
+  expect(r.candidates.every(isBasic)).toBe(true);
+}
+
+/**
+ * 候補の難易度が基礎か判定する。
+ *
+ * @param candidate 候補
+ * @returns 基礎なら true
+ */
+function isBasic(candidate: Candidate): boolean {
+  return candidate.difficulty === "basic";
+}
+
+/**
+ * 調整された範囲が成り立たない（最小が最大より大きい）とき、止まって不足を報告することを確認する。
+ */
+function customizedShortageTest(): void {
+  const r = generateVariants(
+    req({ template: impossibleTemplate, difficulty: "standard", count: 4 }),
+  );
+  expect(r.candidates).toHaveLength(0);
+  expect(r.shortage).toBe(4);
+}

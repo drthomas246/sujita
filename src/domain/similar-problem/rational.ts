@@ -241,3 +241,19 @@ export function toKey(a: Rational): string {
   }
   return `${a.num.toString()}/${a.den.toString()}`;
 }
+
+/**
+ * 値が有理数（BigInt の分子・分母を持つ形）かを判定する。
+ *
+ * @param value 調べる値
+ * @returns 有理数の形なら true
+ */
+export function isRationalValue(value: unknown): value is Rational {
+  const record = value as Record<string, unknown> | null;
+  return (
+    typeof record === "object" &&
+    record !== null &&
+    typeof record.num === "bigint" &&
+    typeof record.den === "bigint"
+  );
+}

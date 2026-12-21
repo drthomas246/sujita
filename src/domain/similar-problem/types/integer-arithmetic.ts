@@ -5,11 +5,22 @@ import { parseAnswerLatex, parseLatex } from "../latex-parser";
 import type {
   Difficulty,
   GeneratedProblem,
+  ParameterRange,
   ProblemTypeDefinition,
   SimilarTemplate,
 } from "../problem-type";
 import type { Rng } from "../rng";
-import { add, div, equals, mul, neg, rational, sub, toKey } from "../rational";
+import {
+  add,
+  div,
+  equals,
+  isRationalValue,
+  mul,
+  neg,
+  rational,
+  sub,
+  toKey,
+} from "../rational";
 import type { Rational } from "../rational";
 
 // --------------------
@@ -52,6 +63,16 @@ const OPERAND_LIMIT: Readonly<Record<Difficulty, number>> = {
 
 /** 数の絶対値の下限（1は係数や自明な演算になるため使わない） */
 const OPERAND_MIN = 2;
+
+/** 数のパラメータの key */
+const OPERAND_KEY = "operand";
+
+/** 難易度ごとの、答えの絶対値の上限（範囲外の大きな答えを除く） */
+const ANSWER_LIMIT: Readonly<Record<Difficulty, number>> = {
+  basic: 100,
+  standard: 400,
+  advanced: 200,
+};
 
 /** 基礎で許す項（加減でつながる塊）の最大数 */
 const BASIC_MAX_TERMS = 3;
@@ -238,6 +259,48 @@ function signedAdd(total: Rational, value: Rational, sign: number): Rational {
 }
 
 // --------------------
+// パラメータ
+// --------------------
+
+/**
+ * 難易度ごとの既定のパラメータ範囲。数の絶対値の範囲を返す。
+ *
+ * @param difficulty 難易度
+ * @returns パラメータ範囲
+ */
+function defaultParameters(difficulty: Difficulty): ParameterRange[] {
+  return [
+    {
+      key: OPERAND_KEY,
+      label: "数の絶対値",
+      min: OPERAND_MIN,
+      max: OPERAND_LIMIT[difficulty],
+      excludeZero: true,
+    },
+  ];
+}
+
+/**
+ * 雛形のパラメータから数の範囲を取り出す。
+ *
+ * @param template 雛形
+ * @returns 数の範囲。なければ null
+ */
+function operandRange(template: SimilarTemplate): ParameterRange | null {
+  return template.parameters.find(isOperandRange) ?? null;
+}
+
+/**
+ * 数の範囲のパラメータか判定する。
+ *
+ * @param parameter パラメータ
+ * @returns 数の範囲なら true
+ */
+function isOperandRange(parameter: ParameterRange): boolean {
+  return parameter.key === OPERAND_KEY;
+}
+
+// --------------------
 // 雛形の読み書き
 // --------------------
 
@@ -261,15 +324,7 @@ function templateOf(flat: FlatExpression): SimilarTemplate {
       hasDivision: flat.operators.includes("div"),
       termCount: countTerms(flat.operators),
     },
-    parameters: [
-      {
-        key: "operand",
-        label: "数の絶対値",
-        min: OPERAND_MIN,
-        max: BASIC_MAX_ABSOLUTE,
-        excludeZero: true,
-      },
-    ],
+    parameters: defaultParameters("basic"),
     conditions: ["integer"],
   };
 }
@@ -344,14 +399,14 @@ function pick<T>(items: readonly T[], rng: Rng): T {
  * 実行中の値を割り切れる、範囲内の正の整数の候補を集める。
  *
  * @param running 割られる値
- * @param limit 候補の上限
+ * @param range 数の範囲（0は除く）
  * @returns 割り切れる数の候補（値が整数でない場合は空）
  */
-function exactDivisors(running: Rational, limit: number): number[] {
+function exactDivisors(running: Rational, range: ParameterRange): number[] {
   const divisors: number[] = [];
   if (running.den !== 1n) return divisors;
   const magnitude = running.num < 0n ? -running.num : running.num;
-  for (let d = OPERAND_MIN; d <= limit; d += 1) {
+  for (let d = Math.max(range.min, 1); d <= range.max; d += 1) {
     if (magnitude % BigInt(d) === 0n) divisors.push(d);
   }
   return divisors;
@@ -372,18 +427,21 @@ function signed(magnitude: number, negative: boolean): Rational {
  * 割り算の右側の数（除数）の絶対値を選ぶ。発展以外は割り切れる数だけを選ぶ。
  *
  * @param running 割られる値
+ * @param range 数の範囲
  * @param difficulty 難易度
  * @param rng 乱数
  * @returns 除数の絶対値。割り切れる数がなければ null
  */
 function pickDivisor(
   running: Rational,
+  range: ParameterRange,
   difficulty: Difficulty,
   rng: Rng,
 ): number | null {
-  const limit = OPERAND_LIMIT[difficulty];
-  if (difficulty === "advanced") return rng.nextInt(OPERAND_MIN, limit);
-  const divisors = exactDivisors(running, limit);
+  if (difficulty === "advanced") {
+    return rng.nextInt(Math.max(range.min, 1), range.max);
+  }
+  const divisors = exactDivisors(running, range);
   return divisors.length === 0 ? null : pick(divisors, rng);
 }
 
@@ -401,21 +459,22 @@ function pickFraction(rng: Rng): Rational | null {
 }
 
 /**
- * 雛形の演算子の並びと符号の位置を保ち、数だけを選び直した平らな形を作る。
- * 割り算は、基礎・標準では割り切れる数だけ、発展では割り切れなくてもよい。
+ * 雛形の演算子の並びと符号の位置を保ち、雛形のパラメータの範囲から数だけを選び直した平らな形を作る。
+ * 難易度は構造だけを決める。割り算は、基礎・標準では割り切れる数だけ、発展では割り切れなくてもよい。
  * 発展で割り算がない形のときは、数の1つを分数にする。
  *
  * @param shape 雛形から読み出した形
+ * @param range 数の範囲（雛形のパラメータ）
  * @param difficulty 難易度
  * @param rng 乱数
  * @returns 平らな形。作れなければ null
  */
 function buildFlat(
   shape: ReadShape,
+  range: ParameterRange,
   difficulty: Difficulty,
   rng: Rng,
 ): FlatExpression | null {
-  const limit = OPERAND_LIMIT[difficulty];
   const operands: Rational[] = [];
   let running: Rational = rational(0);
   for (let index = 0; index <= shape.operators.length; index += 1) {
@@ -423,11 +482,12 @@ function buildFlat(
     const negative = shape.negatives.has(index);
     let magnitude: number | null = null;
     if (operator === "div") {
-      magnitude = pickDivisor(running, difficulty, rng);
+      magnitude = pickDivisor(running, range, difficulty, rng);
     } else {
-      magnitude = rng.nextInt(OPERAND_MIN, limit);
+      magnitude = rng.nextInt(range.min, range.max);
     }
-    if (magnitude === null) return null;
+    if (magnitude === null || magnitude < 0) return null;
+    if (magnitude === 0 && range.excludeZero) return null;
     const operand = signed(magnitude, negative);
     operands.push(operand);
     running = nextRunning(running, operator, operand);
@@ -482,6 +542,18 @@ function withFraction(
 }
 
 /**
+ * 答えの絶対値が難易度ごとの上限以内かを調べる。
+ *
+ * @param value 答え
+ * @param difficulty 難易度
+ * @returns 上限以内なら true
+ */
+function isWithinAnswerLimit(value: Rational, difficulty: Difficulty): boolean {
+  const magnitude = value.num < 0n ? -value.num : value.num;
+  return magnitude <= BigInt(ANSWER_LIMIT[difficulty]) * value.den;
+}
+
+/**
  * 指定の難易度で1問作る。答えは平らな形を左から計算した値。
  *
  * @param template 雛形
@@ -500,10 +572,14 @@ function generate(
   if (difficulty === "basic" && countTerms(shape.operators) > BASIC_MAX_TERMS) {
     return null;
   }
-  const flat = buildFlat(shape, difficulty, rng);
+  // 先頭の `-(-n)` は不自然な形なので作らない
+  if (shape.leadingMinus && shape.negatives.has(0)) return null;
+  const range = operandRange(template);
+  if (range === null) return null;
+  const flat = buildFlat(shape, range, difficulty, rng);
   if (flat === null) return null;
   const value = valueOfFlat(flat);
-  if (value === null) return null;
+  if (value === null || !isWithinAnswerLimit(value, difficulty)) return null;
   return {
     problemLatex: formatFlat(flat),
     answerLatex: formatRational(value),
@@ -514,18 +590,6 @@ function generate(
 // --------------------
 // 検算
 // --------------------
-
-/**
- * 値が有理数かを判定する。
- *
- * @param value 調べる値
- * @returns 有理数の形なら true
- */
-function isRationalValue(value: unknown): value is Rational {
-  if (typeof value !== "object" || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return typeof record.num === "bigint" && typeof record.den === "bigint";
-}
 
 /**
  * 答えの式の木が、符号付きの数だけ（`5`、`-\frac{3}{2}`）かを判定する。
@@ -650,12 +714,27 @@ function detect(statement: Statement): SimilarTemplate | null {
   return flat === null ? null : templateOf(flat);
 }
 
+/**
+ * 難易度ごとの既定のパラメータ範囲（型定義用）。
+ *
+ * @param _template 雛形（範囲は難易度だけで決まるため使わない）
+ * @param difficulty 難易度
+ * @returns パラメータ範囲
+ */
+function defaultParametersOf(
+  _template: SimilarTemplate,
+  difficulty: Difficulty,
+): ParameterRange[] {
+  return defaultParameters(difficulty);
+}
+
 /** 正負の数の四則 */
 export const integerArithmetic: ProblemTypeDefinition = {
   id: "integerArithmetic",
   label: "正負の数の四則",
   keywords: ["計算", "計算しなさい"],
   detect,
+  defaultParameters: defaultParametersOf,
   generate,
   verify,
   difficultyOf,

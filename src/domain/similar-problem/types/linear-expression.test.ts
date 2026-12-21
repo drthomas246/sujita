@@ -46,6 +46,23 @@ function templateOf(latex: string): SimilarTemplate {
 }
 
 /**
+ * 雛形のパラメータを、その難易度の既定の範囲にする。
+ *
+ * @param template 雛形
+ * @param difficulty 難易度
+ * @returns パラメータを差し替えた雛形
+ */
+function withDefaults(
+  template: SimilarTemplate,
+  difficulty: Difficulty,
+): SimilarTemplate {
+  return {
+    ...template,
+    parameters: linearExpression.defaultParameters(template, difficulty),
+  };
+}
+
+/**
  * 1問だけ生成する。
  *
  * @param template 雛形
@@ -60,7 +77,7 @@ function generateOne(
 ): ReturnType<typeof generateVariants> {
   return generateVariants({
     definition: linearExpression,
-    template,
+    template: withDefaults(template, difficulty),
     difficulty,
     count: 1,
     seed,
@@ -123,7 +140,7 @@ test.each(DIFFICULTIES)("1000 seeds all verify (%s)", checkThousandSeeds);
  * @param difficulty 難易度
  */
 function checkThousandSeeds(difficulty: Difficulty): void {
-  const template = templateOf(ORIGIN);
+  const template = withDefaults(templateOf(ORIGIN), difficulty);
   for (let seed = 0; seed < 1000; seed += 1) {
     const result = generateOne(template, difficulty, seed);
     expect(result.candidates, `seed ${seed}`).toHaveLength(1);
@@ -163,6 +180,86 @@ function checkAnswerSimplified(): void {
     const [candidate] = generateOne(template, "standard", seed).candidates;
     expect(candidate!.answerLatex).toMatch(/^-?\d*x([+-]\d+)?$/);
   }
+}
+
+test("detect uses the basic default parameters", checkDetectParameters);
+
+/**
+ * 判定した雛形のパラメータが基礎の既定の範囲であることを確かめる。
+ */
+function checkDetectParameters(): void {
+  const template = templateOf(ORIGIN);
+  expect(template.parameters).toEqual(linearExpression.defaultParameters(template, "basic"));
+  expect(template.parameters.map(keyOfParameter)).toEqual(["coefficient", "constant"]);
+}
+
+/**
+ * パラメータの key を取り出す。
+ *
+ * @param parameter パラメータ
+ * @returns key
+ */
+function keyOfParameter(parameter: { key: string }): string {
+  return parameter.key;
+}
+
+test("generate draws numbers from the customized ranges", checkCustomRange);
+
+/**
+ * 調整した範囲（係数2〜3、定数1〜2）だけから数が選ばれることを確かめる。
+ */
+function checkCustomRange(): void {
+  const template: SimilarTemplate = {
+    ...templateOf(ORIGIN),
+    parameters: [
+      { key: "coefficient", label: "係数", min: 2, max: 3, excludeZero: true },
+      { key: "constant", label: "定数", min: 1, max: 2, excludeZero: true },
+    ],
+  };
+  for (let seed = 0; seed < 50; seed += 1) {
+    const result = generateVariants({
+      definition: linearExpression,
+      template,
+      difficulty: "advanced",
+      count: 1,
+      seed,
+      excludeKeys: new Set(),
+    });
+    for (const candidate of result.candidates) {
+      const numbers = candidate.problemLatex.match(/\d+/g) ?? [];
+      expect(numbers.length).toBeGreaterThan(0);
+      for (const text of numbers) {
+        expect(Number(text)).toBeGreaterThanOrEqual(1);
+        expect(Number(text)).toBeLessThanOrEqual(3);
+      }
+      expect(candidate.difficulty).toBe("basic");
+    }
+  }
+}
+
+test("an impossible custom range reports shortage", checkImpossibleRange);
+
+/**
+ * 最小が最大より大きい範囲では、止まって不足を報告することを確かめる。
+ */
+function checkImpossibleRange(): void {
+  const template: SimilarTemplate = {
+    ...templateOf(ORIGIN),
+    parameters: [
+      { key: "coefficient", label: "係数", min: 9, max: 3, excludeZero: true },
+      { key: "constant", label: "定数", min: 1, max: 2, excludeZero: true },
+    ],
+  };
+  const result = generateVariants({
+    definition: linearExpression,
+    template,
+    difficulty: "basic",
+    count: 3,
+    seed: 1,
+    excludeKeys: new Set(),
+  });
+  expect(result.candidates).toHaveLength(0);
+  expect(result.shortage).toBe(3);
 }
 
 test("generate returns null for a foreign template", checkForeignTemplate);
@@ -218,6 +315,11 @@ test("verify rejects a wrong answer", checkVerifyRejects);
  */
 function checkVerifyRejects(): void {
   expect(linearExpression.verify(ORIGIN, "4x-10", undefined)).toBe(false);
+  // 係数 ±1 を明示した答えは整理された形ではない
+  expect(linearExpression.verify("2(x+3)-(x+6)", "1x", undefined)).toBe(false);
+  expect(linearExpression.verify("3x-2(x-1)-2", "-1x+0", undefined)).toBe(false);
+  expect(linearExpression.verify("-(x+1)+1", "-1x", undefined)).toBe(false);
+  expect(linearExpression.verify("-(x+1)+1", "-x", undefined)).toBe(true);
   // 問題の式そのものや括弧の残る式は答えにならない
   expect(linearExpression.verify(ORIGIN, ORIGIN, undefined)).toBe(false);
   expect(linearExpression.verify(ORIGIN, "4x-11+0", undefined)).toBe(false);

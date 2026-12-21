@@ -46,6 +46,23 @@ function templateOf(latex: string): SimilarTemplate {
 }
 
 /**
+ * 雛形のパラメータを、その難易度の既定の範囲にする。
+ *
+ * @param template 雛形
+ * @param difficulty 難易度
+ * @returns パラメータを差し替えた雛形
+ */
+function withDefaults(
+  template: SimilarTemplate,
+  difficulty: Difficulty,
+): SimilarTemplate {
+  return {
+    ...template,
+    parameters: integerArithmetic.defaultParameters(template, difficulty),
+  };
+}
+
+/**
  * 1問だけ生成する。
  *
  * @param template 雛形
@@ -60,7 +77,7 @@ function generateOne(
 ): ReturnType<typeof generateVariants> {
   return generateVariants({
     definition: integerArithmetic,
-    template,
+    template: withDefaults(template, difficulty),
     difficulty,
     count: 1,
     seed,
@@ -130,7 +147,7 @@ test.each(DIFFICULTIES)("1000 seeds all verify (%s)", checkThousandSeeds);
  * @param difficulty 難易度
  */
 function checkThousandSeeds(difficulty: Difficulty): void {
-  const template = templateOf(ORIGIN);
+  const template = withDefaults(templateOf(ORIGIN), difficulty);
   for (let seed = 0; seed < 1000; seed += 1) {
     const result = generateOne(template, difficulty, seed);
     expect(result.candidates, `seed ${seed}`).toHaveLength(1);
@@ -193,6 +210,115 @@ function checkBasicShortage(): void {
   const template = templateOf("1+2-3+4");
   expect(generateOne(template, "basic", 0).shortage).toBe(1);
   expect(generateOne(template, "standard", 0).shortage).toBe(0);
+}
+
+test("detect uses the basic default parameters", checkDetectParameters);
+
+/**
+ * 判定した雛形のパラメータが基礎の既定の範囲であることを確かめる。
+ */
+function checkDetectParameters(): void {
+  const template = templateOf(ORIGIN);
+  expect(template.parameters).toEqual(integerArithmetic.defaultParameters(template, "basic"));
+  expect(template.parameters).toEqual([
+    { key: "operand", label: "数の絶対値", min: 2, max: 10, excludeZero: true },
+  ]);
+}
+
+test("generate draws numbers from the customized range", checkCustomRange);
+
+/**
+ * 調整した範囲（2〜3）だけから数が選ばれ、難易度は問題から判定し直されることを確かめる。
+ */
+function checkCustomRange(): void {
+  const template: SimilarTemplate = {
+    ...templateOf(ORIGIN),
+    parameters: [{ key: "operand", label: "数", min: 2, max: 3, excludeZero: true }],
+  };
+  for (let seed = 0; seed < 50; seed += 1) {
+    const result = generateVariants({
+      definition: integerArithmetic,
+      template,
+      difficulty: "advanced",
+      count: 1,
+      seed,
+      excludeKeys: new Set(),
+    });
+    for (const candidate of result.candidates) {
+      const numbers = candidate.problemLatex.match(/\d+/g) ?? [];
+      expect(numbers.length).toBeGreaterThan(0);
+      for (const text of numbers) {
+        expect(Number(text)).toBeGreaterThanOrEqual(2);
+        expect(Number(text)).toBeLessThanOrEqual(3);
+      }
+      expect(candidate.difficulty).toBe(integerArithmetic.difficultyOf(candidate.problemLatex));
+    }
+  }
+}
+
+test("an impossible custom range reports shortage", checkImpossibleRange);
+
+/**
+ * 最小が最大より大きい範囲では、止まって不足を報告することを確かめる。
+ */
+function checkImpossibleRange(): void {
+  const template: SimilarTemplate = {
+    ...templateOf(ORIGIN),
+    parameters: [{ key: "operand", label: "数", min: 9, max: 3, excludeZero: true }],
+  };
+  const result = generateVariants({
+    definition: integerArithmetic,
+    template,
+    difficulty: "basic",
+    count: 3,
+    seed: 1,
+    excludeKeys: new Set(),
+  });
+  expect(result.candidates).toHaveLength(0);
+  expect(result.shortage).toBe(3);
+}
+
+test("generate needs the operand parameter", checkMissingParameter);
+
+/**
+ * 数の範囲のパラメータがない雛形からは作らないことを確かめる。
+ */
+function checkMissingParameter(): void {
+  const template = { ...templateOf(ORIGIN), parameters: [] };
+  expect(integerArithmetic.generate(template, "basic", { nextInt: fixedInt })).toBeNull();
+}
+
+test("answers stay within the limit for a long product", checkAnswerLimit);
+
+/**
+ * 掛け算が長い形でも、答えが難易度ごとの上限を超えないことを確かめる。
+ */
+function checkAnswerLimit(): void {
+  const template = templateOf("2\\times3\\times4\\times5");
+  const limits = { basic: 100, standard: 400 } as const;
+  for (const difficulty of ["basic", "standard"] as const) {
+    let produced = 0;
+    for (let seed = 0; seed < 200; seed += 1) {
+      for (const candidate of generateOne(template, difficulty, seed).candidates) {
+        produced += 1;
+        expect(Math.abs(Number(candidate.answerLatex))).toBeLessThanOrEqual(limits[difficulty]);
+      }
+    }
+    expect(produced, difficulty).toBeGreaterThan(0);
+  }
+}
+
+test("generate refuses a leading minus before a negative number", checkLeadingDoubleMinus);
+
+/**
+ * 先頭が `-(-n)` になる元の問題からは、不自然な形を作らないことを確かめる。
+ */
+function checkLeadingDoubleMinus(): void {
+  const template = templateOf("-(-3)+4");
+  expect(template.shape).toMatchObject({ leadingMinus: true, negatives: "0" });
+  const result = generateOne(template, "basic", 1);
+  expect(result.candidates).toHaveLength(0);
+  expect(result.shortage).toBe(1);
 }
 
 test("generate returns null for a foreign template", checkForeignTemplate);

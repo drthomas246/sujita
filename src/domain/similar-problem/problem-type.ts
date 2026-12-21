@@ -18,7 +18,7 @@ export type ProblemTypeId =
 /** 難易度 */
 export type Difficulty = "basic" | "standard" | "advanced";
 
-/** 数値パラメータの範囲 */
+/** 数値パラメータの範囲。数の絶対値の範囲として使い、符号は元の問題の形が決める */
 export type ParameterRange = {
   key: string;
   label: string;
@@ -65,7 +65,18 @@ export type ProblemTypeDefinition = {
   keywords: readonly string[];
   /** 解析済みの文から元の問題の形を取り出す。合わなければ null */
   detect(statement: Statement): SimilarTemplate | null;
-  /** 指定の難易度で1問作る。作れなければ null */
+  /**
+   * 難易度ごとの既定のパラメータ範囲。生成はこの範囲（または先生が調整した範囲）から数を選ぶ。
+   * 元の問題の形によらず難易度だけで決まる範囲を返してよい
+   */
+  defaultParameters(
+    template: SimilarTemplate,
+    difficulty: Difficulty,
+  ): ParameterRange[];
+  /**
+   * 指定の難易度で1問作る。数は template.parameters の範囲から選び、
+   * 難易度は構造（分数の混入など）だけを決める。作れなければ null
+   */
   generate(
     template: SimilarTemplate,
     difficulty: Difficulty,

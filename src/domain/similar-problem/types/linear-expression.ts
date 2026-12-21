@@ -6,11 +6,12 @@ import { coefficient, degree, toPolynomial, variables } from "../polynomial";
 import type {
   Difficulty,
   GeneratedProblem,
+  ParameterRange,
   ProblemTypeDefinition,
   SimilarTemplate,
 } from "../problem-type";
 import type { Rng } from "../rng";
-import { add, equals, mul, rational } from "../rational";
+import { add, equals, isRationalValue, mul, rational } from "../rational";
 import type { Rational } from "../rational";
 
 // --------------------
@@ -78,6 +79,12 @@ const ADVANCED_MIN_NUMBER = 10;
 
 /** 括弧の前の数・x の係数の絶対値の下限（1は書かない形にするため2から） */
 const COEFFICIENT_MIN = 2;
+
+/** 係数のパラメータの key */
+const COEFFICIENT_KEY = "coefficient";
+
+/** 定数項のパラメータの key */
+const CONSTANT_KEY = "constant";
 
 /** 答えの係数の絶対値の上限（範囲外の大きな答えを除く） */
 const MAX_ANSWER_COEFFICIENT = 200;
@@ -208,6 +215,90 @@ function readTerms(expr: MathNode): TermSkeleton[] | null {
 }
 
 // --------------------
+// パラメータ
+// --------------------
+
+/** 生成に使う数の範囲 */
+type NumberRanges = {
+  coefficient: ParameterRange;
+  constant: ParameterRange;
+};
+
+/**
+ * 難易度ごとの既定のパラメータ範囲。係数（括弧の前の数・x の係数）と定数項の絶対値の範囲を返す。
+ *
+ * @param difficulty 難易度
+ * @returns パラメータ範囲
+ */
+function defaultParameters(difficulty: Difficulty): ParameterRange[] {
+  return [
+    {
+      key: COEFFICIENT_KEY,
+      label: "係数の絶対値",
+      min: COEFFICIENT_MIN,
+      max: NUMBER_LIMIT[difficulty],
+      excludeZero: true,
+    },
+    {
+      key: CONSTANT_KEY,
+      label: "定数項の絶対値",
+      min: 1,
+      max: NUMBER_LIMIT[difficulty],
+      excludeZero: true,
+    },
+  ];
+}
+
+/**
+ * 雛形のパラメータから、係数と定数項の範囲を取り出す。
+ *
+ * @param template 雛形
+ * @returns 範囲。どちらかが欠けていれば null
+ */
+function readRanges(template: SimilarTemplate): NumberRanges | null {
+  const coefficientRange = template.parameters.find(isCoefficientRange);
+  const constantRange = template.parameters.find(isConstantRange);
+  if (coefficientRange === undefined || constantRange === undefined) return null;
+  return { coefficient: coefficientRange, constant: constantRange };
+}
+
+/**
+ * 係数の範囲のパラメータか判定する。
+ *
+ * @param parameter パラメータ
+ * @returns 係数の範囲なら true
+ */
+function isCoefficientRange(parameter: ParameterRange): boolean {
+  return parameter.key === COEFFICIENT_KEY;
+}
+
+/**
+ * 定数項の範囲のパラメータか判定する。
+ *
+ * @param parameter パラメータ
+ * @returns 定数項の範囲なら true
+ */
+function isConstantRange(parameter: ParameterRange): boolean {
+  return parameter.key === CONSTANT_KEY;
+}
+
+/**
+ * 範囲から数の絶対値を1つ選ぶ。範囲が成り立たない・負の数・除外すべき0なら例外にする。
+ * 例外は生成ランナーが失敗した試行として数える。
+ *
+ * @param range 範囲
+ * @param rng 乱数
+ * @returns 絶対値
+ */
+function drawNumber(range: ParameterRange, rng: Rng): number {
+  const value = rng.nextInt(range.min, range.max);
+  if (value < 0 || (value === 0 && range.excludeZero)) {
+    throw new RangeError(`範囲から使えない数が選ばれました: ${value}`);
+  }
+  return value;
+}
+
+// --------------------
 // 雛形の読み書き
 // --------------------
 
@@ -234,22 +325,7 @@ function templateOf(variable: string, terms: readonly TermSkeleton[]): SimilarTe
       termCount: terms.length,
       termSigns: signs,
     },
-    parameters: [
-      {
-        key: "coefficient",
-        label: "係数の絶対値",
-        min: COEFFICIENT_MIN,
-        max: NUMBER_LIMIT.basic,
-        excludeZero: true,
-      },
-      {
-        key: "constant",
-        label: "定数項の絶対値",
-        min: 1,
-        max: NUMBER_LIMIT.basic,
-        excludeZero: true,
-      },
-    ],
+    parameters: defaultParameters("basic"),
     conditions: ["integer"],
   };
 }
@@ -351,18 +427,18 @@ function formatInner(inner: InnerSkeleton, p: number, q: number, variable: strin
  *
  * @param term 項の形
  * @param variable 変数名
- * @param limit 数の絶対値の上限
+ * @param ranges 係数・定数項の範囲
  * @param rng 乱数
  * @returns 符号を除いた LaTeX
  */
-function formatTermBody(term: TermSkeleton, variable: string, limit: number, rng: Rng): string {
-  if (term.kind === "constant") return `${rng.nextInt(1, limit)}`;
+function formatTermBody(term: TermSkeleton, variable: string, ranges: NumberRanges, rng: Rng): string {
+  if (term.kind === "constant") return `${drawNumber(ranges.constant, rng)}`;
   if (term.kind === "x") {
-    return formatXTerm(term.unit ? 1 : rng.nextInt(COEFFICIENT_MIN, limit), variable);
+    return formatXTerm(term.unit ? 1 : drawNumber(ranges.coefficient, rng), variable);
   }
-  const k = term.kUnit ? "" : `${rng.nextInt(COEFFICIENT_MIN, limit)}`;
-  const p = term.inner.pUnit ? 1 : rng.nextInt(COEFFICIENT_MIN, limit);
-  const q = rng.nextInt(1, limit);
+  const k = term.kUnit ? "" : `${drawNumber(ranges.coefficient, rng)}`;
+  const p = term.inner.pUnit ? 1 : drawNumber(ranges.coefficient, rng);
+  const q = drawNumber(ranges.constant, rng);
   return `${k}(${formatInner(term.inner, p, q, variable)})`;
 }
 
@@ -370,14 +446,14 @@ function formatTermBody(term: TermSkeleton, variable: string, limit: number, rng
  * 項の形の並びから、数を選んで問題の LaTeX を作る。
  *
  * @param shape 読み出した形
- * @param limit 数の絶対値の上限
+ * @param ranges 係数・定数項の範囲
  * @param rng 乱数
  * @returns 問題の LaTeX
  */
-function buildProblem(shape: ReadShape, limit: number, rng: Rng): string {
+function buildProblem(shape: ReadShape, ranges: NumberRanges, rng: Rng): string {
   let text = "";
   for (const [index, term] of shape.terms.entries()) {
-    const body = formatTermBody(term, shape.variable, limit, rng);
+    const body = formatTermBody(term, shape.variable, ranges, rng);
     if (term.negative) {
       text += `-${body}`;
     } else {
@@ -399,21 +475,23 @@ function isWithinAnswerRange(value: Rational): boolean {
 }
 
 /**
- * 指定の難易度で1問作る。答えは問題を展開して整理した一次式。
+ * 1問作る。数は雛形のパラメータの範囲から選ぶ。答えは問題を展開して整理した一次式。
  *
  * @param template 雛形
- * @param difficulty 難易度
+ * @param _difficulty 難易度（数の範囲は雛形のパラメータが決めるため使わない）
  * @param rng 乱数
  * @returns 未検算の問題。作れなければ null
  */
 function generate(
   template: SimilarTemplate,
-  difficulty: Difficulty,
+  _difficulty: Difficulty,
   rng: Rng,
 ): GeneratedProblem | null {
   const shape = readShape(template);
   if (shape === null) return null;
-  const problemLatex = buildProblem(shape, NUMBER_LIMIT[difficulty], rng);
+  const ranges = readRanges(template);
+  if (ranges === null) return null;
+  const problemLatex = buildProblem(shape, ranges, rng);
   const parsed = parseLatex(problemLatex);
   if (!parsed.ok || parsed.statement.kind !== "expression") return null;
   const poly = toPolynomial(parsed.statement.expr);
@@ -486,11 +564,13 @@ function readSimplifiedTerm(node: MathNode): SimplifiedTerm | null {
   if (body.kind === "number") {
     return body.value.num === 0n ? null : { kind: "constant", variable: null };
   }
+  // 係数 ±1 は `x` `-x` と書くので、`1x` `-1x` は整理された形ではない
   if (body.kind !== "mul" || body.factors.length !== 2) return null;
   const [coefficientNode, variableNode] = body.factors as [MathNode, MathNode];
   if (
     coefficientNode.kind !== "number" ||
     coefficientNode.value.num === 0n ||
+    (coefficientNode.value.num === 1n && coefficientNode.value.den === 1n) ||
     variableNode.kind !== "variable"
   ) {
     return null;
@@ -535,22 +615,6 @@ function isLinearAnswer(value: unknown): value is LinearAnswer {
   if (typeof record !== "object" || record === null) return false;
   const { slope, intercept } = record;
   return isRationalValue(slope) && isRationalValue(intercept);
-}
-
-/**
- * 値が有理数かを判定する。
- *
- * @param value 調べる値
- * @returns 有理数の形なら true
- */
-function isRationalValue(value: unknown): value is Rational {
-  const record = value as Record<string, unknown> | null;
-  return (
-    typeof record === "object" &&
-    record !== null &&
-    typeof record.num === "bigint" &&
-    typeof record.den === "bigint"
-  );
 }
 
 /**
@@ -691,12 +755,27 @@ function detect(statement: Statement): SimilarTemplate | null {
   return terms === null ? null : templateOf(variable, terms);
 }
 
+/**
+ * 難易度ごとの既定のパラメータ範囲（型定義用）。
+ *
+ * @param _template 雛形（範囲は難易度だけで決まるため使わない）
+ * @param difficulty 難易度
+ * @returns パラメータ範囲
+ */
+function defaultParametersOf(
+  _template: SimilarTemplate,
+  difficulty: Difficulty,
+): ParameterRange[] {
+  return defaultParameters(difficulty);
+}
+
 /** 一次式の計算 */
 export const linearExpression: ProblemTypeDefinition = {
   id: "linearExpression",
   label: "一次式の計算",
   keywords: ["計算", "計算しなさい", "簡単にしなさい"],
   detect,
+  defaultParameters: defaultParametersOf,
   generate,
   verify,
   difficultyOf,

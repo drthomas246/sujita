@@ -13,6 +13,7 @@ import {
   type Rational,
   sub,
   toKey,
+  isRationalValue,
 } from "./rational";
 
 // --------------------
@@ -209,3 +210,16 @@ test("compare returns 0 and 1 correctly", compareReturnsZeroAndOneTest);
 test("equals compares reduced values", equalsComparesReducedValuesTest);
 test("isInteger and isZero", isIntegerAndIsZeroTest);
 test("toKey formats integers and fractions", toKeyFormatsIntegersAndFractionsTest);
+
+/**
+ * 有理数の形の値だけを isRationalValue が受け入れることを確認する。
+ */
+function isRationalValueTest(): void {
+  expect(isRationalValue(rational(1, 2))).toBe(true);
+  expect(isRationalValue({ num: 1, den: 2 })).toBe(false);
+  expect(isRationalValue({ num: 1n })).toBe(false);
+  expect(isRationalValue(null)).toBe(false);
+  expect(isRationalValue("1/2")).toBe(false);
+}
+
+test("isRationalValue checks the shape", isRationalValueTest);
