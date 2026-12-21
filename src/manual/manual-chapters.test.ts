@@ -5,7 +5,7 @@ describe("manual chapters", (/**
  */
 function defineTestSuite1() {
     it("14章を定義順かつ空でない本文で提供する", (/**
-     * 「13章を定義順かつ空でない本文で提供する」という仕様を操作結果から検証する。
+     * 「14章を定義順かつ空でない本文で提供する」という仕様を操作結果から検証する。
      */
     function runTestCase2() {
         expect(MANUAL_CHAPTERS).toHaveLength(14);
