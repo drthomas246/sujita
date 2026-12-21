@@ -10,6 +10,7 @@ import {
   neg,
   pow,
   rational,
+  type Rational,
   sub,
   toKey,
 } from "./rational";
@@ -40,18 +41,45 @@ function defaultsDenominatorToOneTest(): void {
 }
 
 /**
+ * 分母0で有理数を作る（例外が投げられることを検証するために使う）。
+ *
+ * @returns 例外が投げられるため通常は返らない
+ */
+function buildWithZeroDenominator(): Rational {
+  return rational(1, 0);
+}
+
+/**
+ * 非整数の number で有理数を作る（例外の検証に使う）。
+ *
+ * @returns 例外が投げられるため通常は返らない
+ */
+function buildWithFractionalNumber(): Rational {
+  return rational(1.5);
+}
+
+/**
+ * 安全な整数の上限を超える number で有理数を作る（例外の検証に使う）。
+ *
+ * @returns 例外が投げられるため通常は返らない
+ */
+function buildWithUnsafeNumber(): Rational {
+  return rational(Number.MAX_SAFE_INTEGER + 1);
+}
+
+/**
  * 分母が0の有理数を作ると例外になることを確認する。
  */
 function rejectsZeroDenominatorTest(): void {
-  expect(() => rational(1, 0)).toThrow(RangeError);
+  expect(buildWithZeroDenominator).toThrow(RangeError);
 }
 
 /**
  * 安全な整数でない number を受け付けないことを確認する。
  */
 function rejectsUnsafeNumberArgumentsTest(): void {
-  expect(() => rational(1.5)).toThrow(RangeError);
-  expect(() => rational(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+  expect(buildWithFractionalNumber).toThrow(RangeError);
+  expect(buildWithUnsafeNumber).toThrow(RangeError);
 }
 
 test("reduces and normalizes sign", reducesAndNormalizesSignTest);
@@ -86,10 +114,19 @@ function multipliesExactlyTest(): void {
 }
 
 /**
+ * 0で割る除算を行う（例外の検証に使う）。
+ *
+ * @returns 例外が投げられるため通常は返らない
+ */
+function divideByZero(): Rational {
+  return div(rational(1), rational(0));
+}
+
+/**
  * 0での除算が RangeError になることを確認する。
  */
 function divisionByZeroThrowsTest(): void {
-  expect(() => div(rational(1), rational(0))).toThrow(RangeError);
+  expect(divideByZero).toThrow(RangeError);
 }
 
 /**
