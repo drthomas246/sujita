@@ -212,3 +212,57 @@ export function insertSimilarProblems(
     worksheet.problems.splice(originIndex + 1, 0, ...added);
     return { ok: true, worksheet: touch(worksheet) };
 }
+
+/**
+ * 小問の類題を、新しい問題1つとして元の問題の直後へ追加する。
+ * 新しい問題は元の問題の複製で、指定した小問グループ以外の小問グループは取り除き、
+ * 指定したグループの小問は候補から作った類題に置き換える。候補が空なら何も変えず成功として返す。
+ *
+ * @param source 元のプリント（変更しない）
+ * @param problemId 複製元の問題のid
+ * @param groupId 類題を入れる小問グループのid
+ * @param originSubQuestionId 複製元の小問のid
+ * @param candidates 新しい問題の小問にする候補（先頭から順に入れる）
+ * @returns 成功したか・結果のプリント・失敗の理由
+ */
+export function insertSimilarSubQuestionsAsProblem(
+    source: Worksheet,
+    problemId: string,
+    groupId: string,
+    originSubQuestionId: string,
+    candidates: readonly Candidate[],
+): WorksheetCommandResult {
+    const problemIndex = source.problems.findIndex(hasId(problemId));
+    const originProblem = source.problems[problemIndex];
+    const sourceGroup = findGroup(source, problemId, groupId);
+    const origin = sourceGroup?.items.find(hasId(originSubQuestionId));
+    // 元の小問の本文に数式がなければ、古い文に新しい答えが付くため差し替えない
+    if (!originProblem || !sourceGroup || !origin || !findFirstMath(origin.content)) return { ok: false, worksheet: source, code: "NOT_FOUND" };
+    if (candidates.length === 0) return { ok: true, worksheet: source };
+    if (remainingProblemCapacity(source) < 1 || candidates.length > STRUCTURE_LIMITS.subQuestionsPerGroup) {
+        return { ok: false, worksheet: source, code: "STRUCTURE_LIMIT_EXCEEDED" };
+    }
+    const worksheet = structuredClone(source);
+    const copy = structuredClone(originProblem);
+    const groupIndex = originProblem.contents.findIndex(hasId(groupId));
+    replaceEntityIds(copy);
+    const keptContents: ContentBlock[] = [];
+    for (let index = 0; index < copy.contents.length; index += 1) {
+        const block = copy.contents[index]!;
+        if (index === groupIndex && block.type === "subQuestionGroup") {
+            block.items = [];
+            for (const candidate of candidates) block.items.push(buildSubQuestion(origin, candidate));
+            keptContents.push(block);
+        } else if (!isSubQuestionGroup(block)) {
+            // 対象外の本文ブロックに残る元の答えは、類題で誤って印刷されないよう空にする
+            clearBlockAnswers(block);
+            keptContents.push(block);
+        }
+    }
+    copy.contents = keptContents;
+    copy.solution = null;
+    // 元の問題の「番号を振り直す」設定は、複製に引き継ぐと番号が飛ぶため外す
+    copy.numbering = { ...copy.numbering, restartAt: null };
+    worksheet.problems.splice(problemIndex + 1, 0, copy);
+    return { ok: true, worksheet: touch(worksheet) };
+}

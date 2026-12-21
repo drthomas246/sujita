@@ -7,6 +7,7 @@ import { createAnswerAreaBlock, createId, createProblem, createSubQuestion, crea
 import {
     insertSimilarProblems,
     insertSimilarSubQuestions,
+    insertSimilarSubQuestionsAsProblem,
     remainingProblemCapacity,
     remainingSubQuestionCapacity,
 } from "./similar-problem-commands";
@@ -341,6 +342,107 @@ function answerPartsOf(block: unknown) {
     return value?.answerDocument ?? value?.answerArea?.answerDocument ?? null;
 }
 
+// --------------------
+// 小問の類題を新しい問題として挿入
+// --------------------
+
+/**
+ * 小問を持つ問題へ、他のグループ・兄弟ブロックを足したプリントを作る。
+ *
+ * @returns プリントと各idの組。問題の contents は [本文, 元のグループ, 別のグループ, 解答欄] の順
+ */
+function withMixedProblem() {
+    const base = withSubQuestions(2);
+    const problem = base.worksheet.problems[0]!;
+    const sibling = createRichTextSibling();
+    const other = createSubQuestionGroup();
+    other.items[0]!.content = mathDoc("9+9");
+    const area = createAnswerAreaBlock();
+    area.answerArea.answerDocument = mathDoc("x=9");
+    problem.contents = [sibling, problem.contents[problem.contents.length - 1]!, other, area];
+    problem.solution = { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "left" }, content: [{ type: "text", text: "古い解説" }] }] };
+    base.worksheet.problems.push(createProblem());
+    return base;
+}
+
+/**
+ * 新しい問題が元の直後に入り、他のグループが消え、古い答え・解説が残らず、スキーマに合うことを確認する。
+ */
+function checkAsProblemInsert() {
+    const { worksheet, problemId, groupId, originId } = withMixedProblem();
+    const before = JSON.stringify(worksheet);
+    const r = insertSimilarSubQuestionsAsProblem(worksheet, problemId, groupId, originId, [cand("4x-7=9", "x=4"), cand("2x+1=5", "x=2")]);
+    expect(r.ok).toBe(true);
+    expect(JSON.stringify(worksheet)).toBe(before);
+    expect(r.worksheet.problems).toHaveLength(3);
+    expect(r.worksheet.problems[0]!.id).toBe(problemId);
+    expect(r.worksheet.problems[2]!.id).toBe(worksheet.problems[1]!.id);
+    const added = r.worksheet.problems[1]!;
+    expect(added.solution).toBeNull();
+    expect(added.numbering.restartAt).toBeNull();
+    expect(added.contents.map(/**
+     * 内容ブロックの種類を返す。
+     *
+     * @param block 内容ブロック
+     * @returns 種類
+     */
+    function typeOf(block) { return block.type; })).toEqual(["richText", "subQuestionGroup", "answerArea"]);
+    const group = added.contents[1]!;
+    if (group.type !== "subQuestionGroup") throw new Error("小問グループではありません");
+    expect(group.id).not.toBe(groupId);
+    expect(group.numbering).toEqual(itemsOfGroup(worksheet, groupId).numbering);
+    expect(group.columns).toBe(itemsOfGroup(worksheet, groupId).columns);
+    expect(group.items).toHaveLength(2);
+    expect(mathLatexes(group.items[0]!.content)).toEqual(["4x-7=9"]);
+    expect(mathLatexes(group.items[1]!.answerContent)).toEqual(["x=2"]);
+    expect(group.items[0]!.solution).toBeNull();
+    expect(group.items[0]!.width).toBe("full");
+    expect(mathLatexes(group.items[0]!.answerArea?.answerDocument)).toEqual([]);
+    expect(mathLatexes([added.contents[0], added.contents[2]].map(answerPartsOf))).toEqual([]);
+    expect(mathLatexes(added.contents)).not.toContain("9+9");
+    const ids: string[] = [];
+    collectIds(r.worksheet, ids);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(WorksheetSchema.safeParse(r.worksheet).success).toBe(true);
+}
+
+/**
+ * 小問グループを id で探して返す。
+ *
+ * @param worksheet プリント
+ * @param groupId グループid
+ * @returns 小問グループ
+ */
+function itemsOfGroup(worksheet: Worksheet, groupId: string): SubQuestionGroupBlock {
+    for (const problem of worksheet.problems) {
+        for (const content of problem.contents) {
+            if (content.type === "subQuestionGroup" && content.id === groupId) return content;
+        }
+    }
+    throw new Error("グループが見つかりません");
+}
+
+/**
+ * 問題数・小問数の上限、見つからない id、数式なし、空の候補の扱いを確認する。
+ */
+function checkAsProblemEdges() {
+    const full = withSubQuestions(2);
+    while (full.worksheet.problems.length < STRUCTURE_LIMITS.problemsPerWorksheet) full.worksheet.problems.push(createProblem());
+    expect(remainingProblemCapacity(full.worksheet)).toBe(0);
+    const noRoom = insertSimilarSubQuestionsAsProblem(full.worksheet, full.problemId, full.groupId, full.originId, manyCandidates(1));
+    expect(noRoom).toMatchObject({ ok: false, code: "STRUCTURE_LIMIT_EXCEEDED" });
+    expect(noRoom.worksheet).toBe(full.worksheet);
+    const { worksheet, problemId, groupId, originId } = withSubQuestions(2);
+    const tooMany = insertSimilarSubQuestionsAsProblem(worksheet, problemId, groupId, originId, manyCandidates(STRUCTURE_LIMITS.subQuestionsPerGroup + 1));
+    expect(tooMany).toMatchObject({ ok: false, code: "STRUCTURE_LIMIT_EXCEEDED" });
+    expect(insertSimilarSubQuestionsAsProblem(worksheet, "x", groupId, originId, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(insertSimilarSubQuestionsAsProblem(worksheet, problemId, "x", originId, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(insertSimilarSubQuestionsAsProblem(worksheet, problemId, groupId, "x", manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(insertSimilarSubQuestionsAsProblem(worksheet, problemId, groupId, originId, [])).toEqual({ ok: true, worksheet });
+    itemsOf(worksheet, groupId)[0]!.content = { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "left" }, content: [{ type: "text", text: "文だけ" }] }] };
+    expect(insertSimilarSubQuestionsAsProblem(worksheet, problemId, groupId, originId, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+}
+
 /**
  * このファイルのテストを登録する。
  */
@@ -353,6 +455,8 @@ function defineSuite() {
     it("insertSimilarProblems clears answers of sibling blocks", checkProblemClearsSiblingAnswers);
     it("insertSimilarProblems rejects problems that contain sub-questions", checkProblemWithSubQuestionsRejected);
     it("insertSimilarSubQuestions rejects an origin without math", checkSubQuestionWithoutMathRejected);
+    it("insertSimilarSubQuestionsAsProblem adds one problem with the variants", checkAsProblemInsert);
+    it("insertSimilarSubQuestionsAsProblem handles capacity, unknown ids, no math and empty candidates", checkAsProblemEdges);
     it("insertSimilarProblems handles capacity, unknown ids, no math and empty candidates", checkProblemEdges);
 }
 

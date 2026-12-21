@@ -8,6 +8,45 @@ import { createSubQuestion, createSubQuestionGroup, createWorksheet } from "../.
 import { SimilarProblemDialog, type SimilarProblemOrigin } from "./SimilarProblemDialog";
 
 // --------------------
+// 型の判定を差し替える仕組み
+// --------------------
+
+const detectFlags = vi.hoisted(/**
+ * 判定の差し替えフラグを作る。
+ *
+ * @returns フラグ
+ */
+function createDetectFlags() {
+    return { ambiguous: false };
+});
+
+vi.mock("../../domain/similar-problem/detect", /**
+ * 型の判定を、必要なテストだけ「複数候補」に差し替える。
+ *
+ * @param importOriginal 元のモジュールを読む関数
+ * @returns 差し替え後のモジュール
+ */
+async function mockDetect(importOriginal: () => Promise<typeof import("../../domain/similar-problem/detect")>) {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        detectProblemType: /**
+         * 通常は元の判定を返し、フラグが立っているときは因数分解の候補を足して複数候補にする。
+         *
+         * @param latex 判定する数式
+         * @param text 周りの文
+         * @returns 判定結果
+         */
+        function detectWithFlag(latex: string, text: string) {
+            const result = actual.detectProblemType(latex, text);
+            const extra = actual.detectProblemType("x^2-9", "");
+            if (!detectFlags.ambiguous || result.status !== "detected" || extra.status !== "detected") return result;
+            return { status: "detected" as const, options: [...result.options, ...extra.options] };
+        },
+    };
+});
+
+// --------------------
 // テスト用の部品
 // --------------------
 
@@ -73,6 +112,18 @@ function renderDialog(options: { latex?: string; text?: string; license?: Licens
     }
     const view = render(<SimilarProblemDialog origin={origin} getWorksheet={getWorksheet} onInsert={onInsert} onClose={onClose} license={options.license ?? "free"} initialSeed={1000}/>);
     return { view, worksheet, origin, onInsert, onClose };
+}
+
+/**
+ * 候補の行の文字を取り出す。
+ *
+ * @param rows 候補の行
+ * @returns 各行の文字
+ */
+function candidateTexts(rows: HTMLElement[]): Array<string | null> {
+    const texts: Array<string | null> = [];
+    for (const row of rows) texts.push(row.textContent);
+    return texts;
 }
 
 // --------------------
@@ -199,21 +250,9 @@ describe("SimilarProblemDialog", /**
         function testExcludeRegenerate() {
         const { view } = renderDialog({ license: "free" });
         fireEvent.click(view.getByRole("button", { name: "生成" }));
-        const before = view.getAllByTestId("similar-candidate").map(/**
-         * 候補の行の文字を取り出す。
-         *
-         * @param item 候補の行
-         * @returns 行の文字
-         */
-        function text(item) { return item.textContent; });
+        const before = candidateTexts(view.getAllByTestId("similar-candidate"));
         fireEvent.click(within(view.getAllByTestId("similar-candidate")[0]!).getByRole("button", { name: "作り直す" }));
-        const after = view.getAllByTestId("similar-candidate").map(/**
-         * 候補の行の文字を取り出す。
-         *
-         * @param item 候補の行
-         * @returns 行の文字
-         */
-        function text(item) { return item.textContent; });
+        const after = candidateTexts(view.getAllByTestId("similar-candidate"));
         expect(after).toHaveLength(3);
         expect(after[0]).not.toBe(before[0]);
         expect(after.slice(1)).toEqual(before.slice(1));
@@ -250,5 +289,97 @@ describe("SimilarProblemDialog", /**
         expect(onInsert).not.toHaveBeenCalled();
         expect(onClose).not.toHaveBeenCalled();
         expect(view.getByRole("alert")).toHaveTextContent(/挿入できませんでした/);
+    });
+    it("新しい問題を選ぶと、小問の類題を入れた問題を1つ、元の問題の直後へ挿入する", /**
+         * 「新しい問題を選ぶと、小問の類題を入れた問題を1つ、元の問題の直後へ挿入する」という仕様を操作結果から検証する。
+         */
+        function testInsertAsProblem() {
+        const { view, onInsert } = renderDialog({ license: "free" });
+        fireEvent.click(view.getByLabelText("新しい問題"));
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        fireEvent.click(view.getByRole("button", { name: "挿入" }));
+        expect(onInsert).toHaveBeenCalledTimes(1);
+        const [label, result] = onInsert.mock.calls[0]!;
+        expect(label).toBe("類題を挿入");
+        expect(result.ok).toBe(true);
+        expect(result.worksheet.problems).toHaveLength(2);
+    });
+
+    it("出力先を変えると個数の選択肢が変わる", /**
+         * 「出力先を変えると個数の選択肢が変わる」という仕様を操作結果から検証する。
+         */
+        function testDestinationChangesCount() {
+        const { view } = renderDialog({ license: "paid", extraItems: STRUCTURE_LIMITS.subQuestionsPerGroup - 3 });
+        expect(within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option")).toHaveLength(2);
+        fireEvent.click(view.getByLabelText("新しい問題"));
+        expect(within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option")).toHaveLength(30);
+    });
+
+    it("追加で生成を押すと、足りない分が補われて不足の表示が消える", /**
+         * 「追加で生成を押すと、足りない分が補われて不足の表示が消える」という仕様を操作結果から検証する。
+         */
+        function testGenerateMore() {
+        const { view } = renderDialog({ license: "free" });
+        const narrow = ["係数の絶対値", "定数項の絶対値"];
+        for (const name of narrow) {
+            fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "1" } });
+            fireEvent.change(view.getByLabelText(`${name}の最大`), { target: { value: "1" } });
+        }
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        expect(view.queryAllByTestId("similar-candidate").length).toBeLessThan(3);
+        expect(view.getByText(/問しか作れませんでした/)).toBeInTheDocument();
+        // 範囲を広げると不足の表示は消え、追加生成で個数まで埋まる
+        for (const name of narrow) fireEvent.change(view.getByLabelText(`${name}の最大`), { target: { value: "9" } });
+        expect(view.queryByText(/問しか作れませんでした/)).not.toBeInTheDocument();
+        fireEvent.click(view.getByRole("button", { name: "追加で生成" }));
+        expect(view.getAllByTestId("similar-candidate")).toHaveLength(3);
+        expect(view.queryByRole("button", { name: "追加で生成" })).not.toBeInTheDocument();
+    });
+
+    it("1問も作れないときは「0問しか作れませんでした」と追加で生成を出す", /**
+         * 「1問も作れないときは「0問しか作れませんでした」と追加で生成を出す」という仕様を操作結果から検証する。
+         */
+        function testZeroCandidates() {
+        const { view } = renderDialog({ license: "free" });
+        for (const name of ["係数の絶対値", "定数項の絶対値"]) {
+            fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "99999" } });
+            fireEvent.change(view.getByLabelText(`${name}の最大`), { target: { value: "99999" } });
+        }
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        expect(view.queryAllByTestId("similar-candidate")).toHaveLength(0);
+        expect(view.getByText(/0問しか作れませんでした/)).toBeInTheDocument();
+        expect(view.getByRole("button", { name: "追加で生成" })).toBeInTheDocument();
+    });
+
+    it("個数を変えると不足の表示を消す", /**
+         * 「個数を変えると不足の表示を消す」という仕様を操作結果から検証する。
+         */
+        function testShortageResetOnCountChange() {
+        const { view } = renderDialog({ license: "free" });
+        for (const name of ["係数の絶対値", "定数項の絶対値"]) {
+            fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "99999" } });
+            fireEvent.change(view.getByLabelText(`${name}の最大`), { target: { value: "99999" } });
+        }
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        expect(view.getByText(/0問しか作れませんでした/)).toBeInTheDocument();
+        fireEvent.change(view.getByRole("combobox", { name: "個数" }), { target: { value: "2" } });
+        expect(view.queryByText(/問しか作れませんでした/)).not.toBeInTheDocument();
+    });
+
+    it("型の選択を切り替えると候補を破棄し、範囲をその型の既定へ戻す", /**
+         * 「型の選択を切り替えると候補を破棄し、範囲をその型の既定へ戻す」という仕様を操作結果から検証する。
+         */
+        function testTypePickerReset() {
+        detectFlags.ambiguous = true;
+        try {
+            const { view } = renderDialog({ license: "free" });
+            fireEvent.click(view.getByRole("button", { name: "生成" }));
+            expect(view.getAllByTestId("similar-candidate")).toHaveLength(3);
+            fireEvent.change(view.getByRole("combobox", { name: "型を選ぶ" }), { target: { value: "1" } });
+            expect(view.queryAllByTestId("similar-candidate")).toHaveLength(0);
+            expect(view.getByText(/因数分解として認識しました/)).toBeInTheDocument();
+        } finally {
+            detectFlags.ambiguous = false;
+        }
     });
 });

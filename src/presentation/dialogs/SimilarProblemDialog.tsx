@@ -4,7 +4,8 @@ import { findFirstMath } from "../../application/similar-problem/replace-math";
 import { detectProblemType, type DetectOption } from "../../domain/similar-problem/detect";
 import { generateVariants } from "../../domain/similar-problem/generate-variants";
 import type { AnswerCondition, Candidate, Difficulty, ParameterRange } from "../../domain/similar-problem/problem-type";
-import { insertSimilarProblems, insertSimilarSubQuestions, remainingProblemCapacity, remainingSubQuestionCapacity } from "../../domain/worksheet/similar-problem-commands";
+import { STRUCTURE_LIMITS } from "../../domain/worksheet/structure-limits";
+import { insertSimilarProblems, insertSimilarSubQuestions, insertSimilarSubQuestionsAsProblem, remainingProblemCapacity, remainingSubQuestionCapacity } from "../../domain/worksheet/similar-problem-commands";
 import type { Worksheet } from "../../domain/worksheet/worksheet";
 import type { WorksheetCommandResult } from "../../domain/worksheet/worksheet.commands";
 import { MathFormula } from "../components/MathFormula";
@@ -198,6 +199,24 @@ function originKeyOf(option: DetectOption, latex: string): string {
 }
 
 /**
+ * 出力先ごとの、あと何問入れられるかを返す。
+ * 小問を新しい問題にする場合は、問題の枠が1つ空いていれば、1つの小問グループに入る上限まで入れられる。
+ *
+ * @param worksheet 現在のプリント
+ * @param origin 起点
+ * @param destination 出力先
+ * @returns 残り枠
+ */
+function readCapacity(worksheet: Worksheet, origin: SimilarProblemOrigin, destination: Destination): number {
+    if (destination === "afterSubQuestion" && origin.kind === "subQuestion") {
+        return remainingSubQuestionCapacity(worksheet, origin.problemId, origin.groupId);
+    }
+    const problemCapacity = remainingProblemCapacity(worksheet);
+    if (origin.kind === "subQuestion") return problemCapacity >= 1 ? STRUCTURE_LIMITS.subQuestionsPerGroup : 0;
+    return problemCapacity;
+}
+
+/**
  * 乱数のシードの初期値を、ダイアログを開いた時刻から作る。
  *
  * @returns 現在時刻のミリ秒
@@ -279,9 +298,7 @@ export function SimilarProblemDialog(props: {
     // --------------------
 
     const worksheet = getWorksheet();
-    const capacity = destination === "afterSubQuestion" && origin.kind === "subQuestion"
-        ? remainingSubQuestionCapacity(worksheet, origin.problemId, origin.groupId)
-        : remainingProblemCapacity(worksheet);
+    const capacity = readCapacity(worksheet, origin, destination);
     const licenseLimit = similarProblemLimit(license);
     const maxCount = Math.min(licenseLimit, capacity);
     const count = Math.min(requestedCount, maxCount);
@@ -373,6 +390,7 @@ export function SimilarProblemDialog(props: {
      * @param value 入力された文字列
      */
     function handleRangeChange(key: string, side: "min" | "max", value: string) {
+        setFellShort(false);
         setDrafts({ ...drafts, [key]: { ...(drafts[key] ?? { min: "", max: "" }), [side]: value } });
     }
 
@@ -393,6 +411,7 @@ export function SimilarProblemDialog(props: {
             return item !== condition;
         });
         setConditions(checked ? [...others, condition] : others);
+        setFellShort(false);
     }
 
     /**
@@ -402,6 +421,7 @@ export function SimilarProblemDialog(props: {
      */
     function handleDestinationChange(next: Destination) {
         setDestination(next);
+        setFellShort(false);
         setFailure(null);
     }
 
@@ -412,6 +432,7 @@ export function SimilarProblemDialog(props: {
      */
     function handleCountChange(event: ChangeEvent<HTMLSelectElement>) {
         setRequestedCount(Number(event.target.value));
+        setFellShort(false);
     }
 
     /**
@@ -512,9 +533,11 @@ export function SimilarProblemDialog(props: {
     function handleInsert() {
         const current = getWorksheet();
         const chosen = activeCandidates;
-        const result = destination === "afterSubQuestion" && origin.kind === "subQuestion"
-            ? insertSimilarSubQuestions(current, origin.problemId, origin.groupId, origin.subQuestionId, chosen)
-            : insertSimilarProblems(current, origin.problemId, origin.kind === "problemContent" ? origin.contentId : "", chosen);
+        const result = origin.kind === "subQuestion"
+            ? (destination === "afterSubQuestion"
+                ? insertSimilarSubQuestions(current, origin.problemId, origin.groupId, origin.subQuestionId, chosen)
+                : insertSimilarSubQuestionsAsProblem(current, origin.problemId, origin.groupId, origin.subQuestionId, chosen))
+            : insertSimilarProblems(current, origin.problemId, origin.contentId, chosen);
         if (!result.ok) {
             setFailure(INSERT_FAILURE_MESSAGES[result.code] ?? "挿入できませんでした。");
             return;
@@ -659,7 +682,7 @@ export function SimilarProblemDialog(props: {
     <div className="form-section">
       <div className="form-row"><span className="form-label">元の問題</span><MathFormula latex={originMath.latex}/></div>
       <div className="form-row"><span className="form-label">判定</span><span>{option.definition.label}として認識しました</span>
-        {options.length > 1 && <label>型を選ぶ <select value={optionIndex} onChange={handleOptionChange}>{options.map(renderTypeOption)}</select></label>}
+        {options.length > 1 && <label>型を選ぶ <select aria-label="型を選ぶ" value={optionIndex} onChange={handleOptionChange}>{options.map(renderTypeOption)}</select></label>}
       </div>
     </div>
     <div className="form-section">
@@ -698,7 +721,7 @@ export function SimilarProblemDialog(props: {
               function handleChange() { handleDestinationChange("afterSubQuestion"); }}/> この小問の後ろ</label>
         </span>}
         <span className="similar-choice">
-          <label><input type="radio" name="similar-destination" checked={destination === "newProblem"} disabled={origin.kind === "subQuestion"} onChange={/**
+          <label><input type="radio" name="similar-destination" checked={destination === "newProblem"} onChange={/**
                * 「新しい問題」の選択を反映する。
                */
               function handleChange() { handleDestinationChange("newProblem"); }}/> 新しい問題</label>
@@ -708,7 +731,7 @@ export function SimilarProblemDialog(props: {
           <span className="field-notice">{PAID_FEATURE_NOTICE}</span>
         </span>
       </div>
-      {origin.kind === "subQuestion" && <p className="form-help">「この小問の後ろ」は、同じ小問グループの末尾に追加します。小問のある問題は、新しい問題として追加できません。</p>}
+      {origin.kind === "subQuestion" && <p className="form-help">「この小問の後ろ」は、同じ小問グループの末尾に追加します。「新しい問題」は、この小問のグループだけを持つ問題を元の問題の直後に追加します。</p>}
     </div>
     {failure && <p className="field-warning" role="alert">{failure}</p>}
   </Modal>;
