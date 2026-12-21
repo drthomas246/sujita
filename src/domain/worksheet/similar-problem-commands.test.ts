@@ -1,0 +1,290 @@
+import { describe, expect, it } from "vitest";
+import type { Candidate } from "../similar-problem/problem-type";
+import { STRUCTURE_LIMITS } from "./structure-limits";
+import type { ProblemBlock, SubQuestion, SubQuestionGroupBlock, Worksheet } from "./worksheet";
+import { WorksheetSchema } from "./worksheet.schema";
+import { createId, createProblem, createSubQuestion, createSubQuestionGroup, createWorksheet } from "./worksheet.defaults";
+import {
+    insertSimilarProblems,
+    insertSimilarSubQuestions,
+    remainingProblemCapacity,
+    remainingSubQuestionCapacity,
+} from "./similar-problem-commands";
+
+// --------------------
+// テスト用の部品
+// --------------------
+
+/**
+ * 候補を作る。
+ *
+ * @param problemLatex 問題のLaTeX
+ * @param answerLatex 答えのLaTeX
+ * @returns 候補
+ */
+function cand(problemLatex: string, answerLatex: string): Candidate {
+    return { problemLatex, answerLatex, difficulty: "basic", key: problemLatex };
+}
+
+/**
+ * 候補を指定個数作る。
+ *
+ * @param count 個数
+ * @returns 候補の配列
+ */
+function manyCandidates(count: number): Candidate[] {
+    const list: Candidate[] = [];
+    for (let index = 0; index < count; index += 1) list.push(cand(`${index + 2}x+1=${index + 5}`, `x=${index}`));
+    return list;
+}
+
+/**
+ * 数式入りの文書を作る。
+ *
+ * @param latex 数式のLaTeX
+ * @returns 「次の方程式を解きなさい。」と数式1つの文書
+ */
+function mathDoc(latex: string) {
+    return {
+        type: "doc" as const,
+        content: [
+            {
+                type: "paragraph" as const,
+                attrs: { textAlign: "left" as const },
+                content: [
+                    { type: "text" as const, text: "次の方程式を解きなさい。" },
+                    { type: "inlineMath" as const, attrs: { latex, textSize: "large" as const } },
+                ],
+            },
+        ],
+    };
+}
+
+/**
+ * 小問をn個持つ問題入りのプリントを作る。
+ *
+ * @param count 小問の個数
+ * @returns プリントと各idの組
+ */
+function withSubQuestions(count: number) {
+    const worksheet = createWorksheet();
+    const problem = worksheet.problems[0]!;
+    const group: SubQuestionGroupBlock = createSubQuestionGroup();
+    group.items = [];
+    for (let index = 0; index < count; index += 1) {
+        const item: SubQuestion = createSubQuestion();
+        item.content = mathDoc("3x+5=11");
+        item.width = index === 0 ? "full" : "column";
+        item.numbering = { restartAt: index === 0 ? 3 : null };
+        item.solution = { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "left" }, content: [{ type: "text", text: "古い解説" }] }] };
+        item.answerArea = { style: "box", rows: 3, document: item.content, answerDocument: mathDoc("x=2") };
+        group.items.push(item);
+    }
+    problem.contents.push(group);
+    return { worksheet, problemId: problem.id, groupId: group.id, originId: group.items[0]!.id };
+}
+
+/**
+ * 数式を持つ本文ブロック入りの問題を含むプリントを作る。
+ *
+ * @param extraProblems 後ろへ足す問題の数
+ * @returns プリントと各idの組
+ */
+function withMathProblem(extraProblems = 0) {
+    const worksheet = createWorksheet();
+    const problem = worksheet.problems[0]!;
+    const block = problem.contents[0]!;
+    if (block.type !== "richText") throw new Error("richText ではありません");
+    block.document = mathDoc("3x+5=11");
+    problem.solution = { type: "doc", content: [{ type: "paragraph", attrs: { textAlign: "left" }, content: [{ type: "text", text: "古い解説" }] }] };
+    for (let i = 0; i < extraProblems; i += 1) worksheet.problems.push(createProblem());
+    return { worksheet, problemId: problem.id, contentId: block.id };
+}
+
+/**
+ * 値の中のすべての id を集める。
+ *
+ * @param value たどる値
+ * @param ids 集めた id の入れ先
+ */
+function collectIds(value: unknown, ids: string[]): void {
+    if (Array.isArray(value)) {
+        for (const item of value) collectIds(item, ids);
+        return;
+    }
+    if (!value || typeof value !== "object") return;
+    for (const [key, child] of Object.entries(value)) {
+        if (key === "id" && typeof child === "string") ids.push(child);
+        else collectIds(child, ids);
+    }
+}
+
+/**
+ * 文書中の数式のLaTeXを文書順に集める。
+ *
+ * @param value たどる値
+ * @returns LaTeXの配列
+ */
+function mathLatexes(value: unknown): string[] {
+    const found: string[] = [];
+    collectLatex(value, found);
+    return found;
+}
+
+/**
+ * 値を再帰的にたどり、数式のLaTeXを集める。
+ *
+ * @param value たどる値
+ * @param found 見つけたLaTeXの入れ先
+ */
+function collectLatex(value: unknown, found: string[]): void {
+    if (Array.isArray(value)) {
+        for (const item of value) collectLatex(item, found);
+        return;
+    }
+    if (!value || typeof value !== "object") return;
+    const node = value as { type?: string; attrs?: { latex?: string } };
+    if ((node.type === "inlineMath" || node.type === "blockMath") && node.attrs?.latex) found.push(node.attrs.latex);
+    for (const child of Object.values(value)) collectLatex(child, found);
+}
+
+/**
+ * 結果から小問グループの小問を取り出す。
+ *
+ * @param worksheet プリント
+ * @param groupId グループid
+ * @returns 小問の配列
+ */
+function itemsOf(worksheet: Worksheet, groupId: string): SubQuestion[] {
+    for (const problem of worksheet.problems) {
+        for (const content of problem.contents) {
+            if (content.type === "subQuestionGroup" && content.id === groupId) return content.items;
+        }
+    }
+    throw new Error("グループが見つかりません");
+}
+
+// --------------------
+// 小問の挿入
+// --------------------
+
+/**
+ * 挿入した小問が固定形式の答え・solution null・元の width を持ち、スキーマに合うことを確認する。
+ */
+function checkInsertedSubQuestion() {
+    const { worksheet, problemId, groupId, originId } = withSubQuestions(2);
+    const r = insertSimilarSubQuestions(worksheet, problemId, groupId, originId, [cand("4x-7=9", "x=4")]);
+    expect(r.ok).toBe(true);
+    const items = itemsOf(r.worksheet, groupId);
+    const added = items[items.length - 1]!;
+    expect(items).toHaveLength(3);
+    expect(mathLatexes(added.content)).toEqual(["4x-7=9"]);
+    expect(JSON.stringify(added.content)).toContain("次の方程式を解きなさい。");
+    expect(mathLatexes(added.answerContent)).toEqual(["x=4"]);
+    expect(added.solution).toBeNull();
+    expect(added.width).toBe("full");
+    expect(added.answerArea).toMatchObject({ style: "box", rows: 3 });
+    expect(added.numbering.restartAt).toBeNull();
+    expect(mathLatexes(added.answerArea?.answerDocument)).toEqual([]);
+    expect(WorksheetSchema.safeParse(r.worksheet).success).toBe(true);
+}
+
+/**
+ * 元のプリントを変えず、挿入後の id がすべて一意であることを確認する。
+ */
+function checkSubQuestionIdsUnique() {
+    const { worksheet, problemId, groupId, originId } = withSubQuestions(2);
+    const before = JSON.stringify(worksheet);
+    const r = insertSimilarSubQuestions(worksheet, problemId, groupId, originId, manyCandidates(3));
+    const ids: string[] = [];
+    collectIds(r.worksheet, ids);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(JSON.stringify(worksheet)).toBe(before);
+}
+
+/**
+ * 残り枠を超える個数は何も変えずに拒否され、枠いっぱいなら通ることを確認する。
+ */
+function checkSubQuestionCapacity() {
+    const { worksheet, problemId, groupId, originId } = withSubQuestions(STRUCTURE_LIMITS.subQuestionsPerGroup - 2);
+    expect(remainingSubQuestionCapacity(worksheet, problemId, groupId)).toBe(2);
+    const over = insertSimilarSubQuestions(worksheet, problemId, groupId, originId, manyCandidates(3));
+    expect(over).toMatchObject({ ok: false, code: "STRUCTURE_LIMIT_EXCEEDED" });
+    expect(over.worksheet).toBe(worksheet);
+    const fit = insertSimilarSubQuestions(worksheet, problemId, groupId, originId, manyCandidates(2));
+    expect(fit.ok).toBe(true);
+    expect(remainingSubQuestionCapacity(fit.worksheet, problemId, groupId)).toBe(0);
+}
+
+/**
+ * 見つからない id は NOT_FOUND になり、候補が空なら何も変えないことを確認する。
+ */
+function checkSubQuestionNotFoundAndEmpty() {
+    const { worksheet, problemId, groupId, originId } = withSubQuestions(2);
+    expect(insertSimilarSubQuestions(worksheet, "x", groupId, originId, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(insertSimilarSubQuestions(worksheet, problemId, "x", originId, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(insertSimilarSubQuestions(worksheet, problemId, groupId, "x", manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(remainingSubQuestionCapacity(worksheet, problemId, "x")).toBe(0);
+    const empty = insertSimilarSubQuestions(worksheet, problemId, groupId, originId, []);
+    expect(empty).toEqual({ ok: true, worksheet });
+}
+
+// --------------------
+// 問題の挿入
+// --------------------
+
+/**
+ * 問題が元の直後に候補順で入り、solution が null でスキーマに合うことを確認する。
+ */
+function checkInsertProblemsAfterOrigin() {
+    const { worksheet, problemId, contentId } = withMathProblem(1);
+    const r = insertSimilarProblems(worksheet, problemId, contentId, [cand("a", "x=1"), cand("b", "x=2")]);
+    expect(r.ok).toBe(true);
+    const problems: ProblemBlock[] = r.worksheet.problems;
+    expect(problems).toHaveLength(4);
+    expect(problems[0]!.id).toBe(problemId);
+    expect(problems[3]!.id).toBe(worksheet.problems[1]!.id);
+    expect(mathLatexes(problems[1]!.contents)).toEqual(["a", "x=1"]);
+    expect(mathLatexes(problems[2]!.contents)).toEqual(["b", "x=2"]);
+    expect(problems[1]!.solution).toBeNull();
+    expect(problems[2]!.solution).toBeNull();
+    expect(problems[0]!.solution).not.toBeNull();
+    expect(JSON.stringify(problems[1]!.contents)).toContain("次の方程式を解きなさい。");
+    expect(problems[1]!.numbering.restartAt).toBeNull();
+    const ids: string[] = [];
+    collectIds(r.worksheet, ids);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(WorksheetSchema.safeParse(r.worksheet).success).toBe(true);
+}
+
+/**
+ * 問題数の上限・見つからない id・数式のない本文・空の候補の扱いを確認する。
+ */
+function checkProblemEdges() {
+    const { worksheet, problemId, contentId } = withMathProblem(STRUCTURE_LIMITS.problemsPerWorksheet - 3);
+    expect(worksheet.problems).toHaveLength(STRUCTURE_LIMITS.problemsPerWorksheet - 2);
+    expect(remainingProblemCapacity(worksheet)).toBe(2);
+    const over = insertSimilarProblems(worksheet, problemId, contentId, manyCandidates(3));
+    expect(over).toMatchObject({ ok: false, code: "STRUCTURE_LIMIT_EXCEEDED" });
+    expect(over.worksheet).toBe(worksheet);
+    expect(insertSimilarProblems(worksheet, "x", contentId, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(insertSimilarProblems(worksheet, problemId, "x", manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+    expect(insertSimilarProblems(worksheet, problemId, contentId, [])).toEqual({ ok: true, worksheet });
+    const other = createWorksheet();
+    other.problems[0]!.id = createId();
+    expect(insertSimilarProblems(other, other.problems[0]!.id, other.problems[0]!.contents[0]!.id, manyCandidates(1))).toMatchObject({ ok: false, code: "NOT_FOUND" });
+}
+
+/**
+ * このファイルのテストを登録する。
+ */
+function defineSuite() {
+    it("inserted sub-questions have fixed answers and null solution", checkInsertedSubQuestion);
+    it("inserted sub-questions get unique ids and the source is untouched", checkSubQuestionIdsUnique);
+    it("limits count to remaining capacity", checkSubQuestionCapacity);
+    it("returns NOT_FOUND for unknown ids and no-op for empty candidates", checkSubQuestionNotFoundAndEmpty);
+    it("insertSimilarProblems adds problems right after the origin", checkInsertProblemsAfterOrigin);
+    it("insertSimilarProblems handles capacity, unknown ids, no math and empty candidates", checkProblemEdges);
+}
+
+describe("similar-problem-commands", defineSuite);

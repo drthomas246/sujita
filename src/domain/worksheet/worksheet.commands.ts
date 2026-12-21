@@ -55,7 +55,7 @@ function touch(worksheet: Worksheet): Worksheet {
  *
  * @param value replace・Entity・Idsで判定または変換する入力値
  */
-function replaceEntityIds(value: unknown): void {
+export function replaceEntityIds(value: unknown): void {
     if (Array.isArray(value)) {
         value.forEach(replaceEntityIds);
         return;
