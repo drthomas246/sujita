@@ -562,8 +562,10 @@ export function formatSystem(equations: readonly string[]): string {
 
 /**
  * 答えを固定形式（`x=4`、`x=-2,\ 3`、`x=1,\ y=-2`）にする。複数の値は小さい順に並べる。
+ * 値の重複は取り除かない。重解のように同じ値が重なる場合は、呼び出し側が重複のない値を渡すこと
+ * （渡すと `x=3,\ 3` のように同じ値が2回出る）。
  *
- * @param assignments 変数と解の並び
+ * @param assignments 変数と、重複のない解の並び
  * @returns LaTeX 文字列
  */
 export function formatAnswer(

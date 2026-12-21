@@ -33,6 +33,13 @@ function flagsUnnaturalFormsTest(): void {
     "x=-(-3)",
     "2\\times-(-3)",
     "3+(-(-2))",
+    "x+0=5",
+    "-0+x",
+    "x-0",
+    "3+0",
+    "x^2+0x+1",
+    "x=-0",
+    "2x+ 0=1",
   ];
   for (const latex of unnatural) {
     expect(hasUnnaturalLatex(latex), latex).toBe(true);
@@ -69,6 +76,14 @@ function acceptsNaturalFormsTest(): void {
     "5+(-3)",
     "(-3)\\times4-6\\div(-2)",
     "-3+4",
+    "x+10=5",
+    "x+0.5=1",
+    "-0.5x+3",
+    "x=0",
+    "x+100",
+    "2x-20=0",
+    "x^2-x-10=0",
+    "(x+10)(x-30)",
   ];
   for (const latex of natural) {
     expect(hasUnnaturalLatex(latex), latex).toBe(false);
