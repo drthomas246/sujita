@@ -105,21 +105,45 @@ function validateRanges(base: readonly ParameterRange[], drafts: Readonly<Record
  * @returns 最初の数式と周りの文。見つからなければnull
  */
 function readOriginMath(worksheet: Worksheet, origin: SimilarProblemOrigin): { latex: string; surroundingText: string } | null {
-    const problem = worksheet.problems.find(function matchesProblem(item) {
+    const problem = worksheet.problems.find(/**
+         * id が一致する問題かを判定する。
+         *
+         * @param item 調べる問題
+         * @returns 起点の問題ならtrue
+         */
+        function matchesProblem(item) {
         return item.id === origin.problemId;
     });
     if (!problem) return null;
     if (origin.kind === "subQuestion") {
-        const group = problem.contents.find(function matchesGroup(item) {
+        const group = problem.contents.find(/**
+             * id が一致する内容ブロックかを判定する。
+             *
+             * @param item 調べる内容ブロック
+             * @returns 起点の小問グループならtrue
+             */
+            function matchesGroup(item) {
             return item.id === origin.groupId;
         });
         if (group?.type !== "subQuestionGroup") return null;
-        const item = group.items.find(function matchesSubQuestion(entry) {
+        const item = group.items.find(/**
+             * id が一致する小問かを判定する。
+             *
+             * @param entry 調べる小問
+             * @returns 起点の小問ならtrue
+             */
+            function matchesSubQuestion(entry) {
             return entry.id === origin.subQuestionId;
         });
         return item ? findFirstMath(item.content) : null;
     }
-    const content = problem.contents.find(function matchesContent(item) {
+    const content = problem.contents.find(/**
+         * id が一致する内容ブロックかを判定する。
+         *
+         * @param item 調べる内容ブロック
+         * @returns 起点の本文ブロックならtrue
+         */
+        function matchesContent(item) {
         return item.id === origin.contentId;
     });
     if (content?.type !== "richText" && content?.type !== "box" && content?.type !== "goal") return null;
@@ -204,10 +228,20 @@ export function SimilarProblemDialog(props: {
     const license = props.license ?? currentLicenseState();
     const [openedSeed] = useState(props.initialSeed ?? nowSeed());
     const seedStep = useRef(0);
-    const originMath = useMemo(function readOrigin() {
+    const originMath = useMemo(/**
+         * 起点の数式と周りの文を現在のプリントから読む。
+         *
+         * @returns 最初の数式と周りの文。なければnull
+         */
+        function readOrigin() {
         return readOriginMath(getWorksheet(), origin);
     }, [getWorksheet, origin]);
-    const detection = useMemo(function detect() {
+    const detection = useMemo(/**
+         * 起点の数式から型を判定する。
+         *
+         * @returns 判定結果。数式がなければnull
+         */
+        function detect() {
         return originMath ? detectProblemType(originMath.latex, originMath.surroundingText) : null;
     }, [originMath]);
     const options: DetectOption[] = detection?.status === "detected" ? detection.options : [];
@@ -215,10 +249,20 @@ export function SimilarProblemDialog(props: {
     const option: DetectOption | null = options[optionIndex] ?? options[0] ?? null;
 
     const [difficulty, setDifficulty] = useState<Difficulty>("basic");
-    const [drafts, setDrafts] = useState<Record<string, RangeDraft>>(function initialDrafts() {
+    const [drafts, setDrafts] = useState<Record<string, RangeDraft>>(/**
+         * 範囲の入力欄の初期値を、選択中の型の基礎の既定から作る。
+         *
+         * @returns キーごとの入力欄の値
+         */
+        function initialDrafts() {
         return option ? toDrafts(option.definition.defaultParameters(option.template, "basic")) : {};
     });
-    const [conditions, setConditions] = useState<AnswerCondition[]>(function initialConditions() {
+    const [conditions, setConditions] = useState<AnswerCondition[]>(/**
+         * 答えの条件の初期値を、選択中の型の雛形から作る。
+         *
+         * @returns 条件の並び
+         */
+        function initialConditions() {
         return option ? [...option.template.conditions] : [];
     });
     const [destination, setDestination] = useState<Destination>(origin.kind === "subQuestion" ? "afterSubQuestion" : "newProblem");
@@ -339,7 +383,13 @@ export function SimilarProblemDialog(props: {
      * @param checked 新しいチェック状態
      */
     function handleConditionChange(condition: AnswerCondition, checked: boolean) {
-        const others = conditions.filter(function isOther(item) {
+        const others = conditions.filter(/**
+         * 切り替える条件以外の条件だけを残す。
+         *
+         * @param item 調べる条件
+         * @returns 切り替える条件でなければtrue
+         */
+        function isOther(item) {
             return item !== condition;
         });
         setConditions(checked ? [...others, condition] : others);
@@ -411,7 +461,13 @@ export function SimilarProblemDialog(props: {
      * @param key 外す候補のキー
      */
     function handleExclude(key: string) {
-        setCandidates(candidates.filter(function isOther(item) {
+        setCandidates(candidates.filter(/**
+         * 除外する候補以外だけを残す。
+         *
+         * @param item 調べる候補
+         * @returns 除外する候補でなければtrue
+         */
+        function isOther(item) {
             return item.key !== key;
         }));
         setExcludedKeys([...excludedKeys, key]);
@@ -438,7 +494,13 @@ export function SimilarProblemDialog(props: {
             setNotice("別の問題を作れませんでした。範囲や難易度を見直してください。");
             return;
         }
-        setCandidates(candidates.map(function replaceTarget(item) {
+        setCandidates(candidates.map(/**
+             * 作り直す対象の候補だけを新しい候補へ置き換える。
+             *
+             * @param item 一覧の候補
+             * @returns 置き換え後の候補
+             */
+            function replaceTarget(item) {
             return item.key === key ? replacement : item;
         }));
         setNotice(null);
@@ -478,8 +540,14 @@ export function SimilarProblemDialog(props: {
       <MathFormula latex={candidate.problemLatex}/>
       <span className="similar-candidate-answer">答え <MathFormula latex={candidate.answerLatex}/></span>
       <span className="similar-candidate-actions">
-        <button className="small-button" onClick={function handleExcludeClick() { handleExclude(candidate.key); }}>除外</button>
-        <button className="small-button" onClick={function handleRegenerateClick() { handleRegenerate(candidate.key); }}>作り直す</button>
+        <button className="small-button" onClick={/**
+             * 「除外」ボタンの操作を受け、この候補を一覧から外す。
+             */
+            function handleExcludeClick() { handleExclude(candidate.key); }}>除外</button>
+        <button className="small-button" onClick={/**
+             * 「作り直す」ボタンの操作を受け、この候補だけを作り直す。
+             */
+            function handleRegenerateClick() { handleRegenerate(candidate.key); }}>作り直す</button>
       </span>
     </li>;
     }
@@ -494,9 +562,19 @@ export function SimilarProblemDialog(props: {
         const draft = drafts[parameter.key] ?? { min: "", max: "" };
         return <div className="form-row" key={parameter.key}>
       <span className="form-label">{parameter.label}</span>
-      <input type="number" min={1} step={1} aria-label={`${parameter.label}の最小`} value={draft.min} onChange={function handleMinChange(event) { handleRangeChange(parameter.key, "min", event.target.value); }}/>
+      <input type="number" min={1} step={1} aria-label={`${parameter.label}の最小`} value={draft.min} onChange={/**
+           * 最小値の入力を範囲の入力欄へ反映する。
+           *
+           * @param event 入力欄の変更イベント
+           */
+          function handleMinChange(event) { handleRangeChange(parameter.key, "min", event.target.value); }}/>
       <span>〜</span>
-      <input type="number" min={1} step={1} aria-label={`${parameter.label}の最大`} value={draft.max} onChange={function handleMaxChange(event) { handleRangeChange(parameter.key, "max", event.target.value); }}/>
+      <input type="number" min={1} step={1} aria-label={`${parameter.label}の最大`} value={draft.max} onChange={/**
+           * 最大値の入力を範囲の入力欄へ反映する。
+           *
+           * @param event 入力欄の変更イベント
+           */
+          function handleMaxChange(event) { handleRangeChange(parameter.key, "max", event.target.value); }}/>
       {parameter.excludeZero && <span className="form-help-inline">（0を除く）</span>}
     </div>;
     }
@@ -512,7 +590,10 @@ export function SimilarProblemDialog(props: {
             : item.value === "advanced" ? !canUse("similarProblem.difficulty.advanced", license)
                 : false;
         return <span className="similar-choice" key={item.value}>
-      <label><input type="radio" name="similar-difficulty" checked={difficulty === item.value} disabled={locked} onChange={function handleChange() { handleDifficultyChange(item.value); }}/> {item.label}</label>
+      <label><input type="radio" name="similar-difficulty" checked={difficulty === item.value} disabled={locked} onChange={/**
+           * 難易度のラジオボタンの選択を反映する。
+           */
+          function handleChange() { handleDifficultyChange(item.value); }}/> {item.label}</label>
       {locked && <span className="field-notice">{PAID_FEATURE_NOTICE}</span>}
     </span>;
     }
@@ -534,7 +615,12 @@ export function SimilarProblemDialog(props: {
      * @returns 条件のチェックボックス
      */
     function renderCondition(condition: AnswerCondition) {
-        return <label key={condition} className="check-pill"><input type="checkbox" checked={conditions.includes(condition)} onChange={function handleChange(event) { handleConditionChange(condition, event.target.checked); }}/> {CONDITION_LABELS[condition]}</label>;
+        return <label key={condition} className="check-pill"><input type="checkbox" checked={conditions.includes(condition)} onChange={/**
+             * 条件のチェックボックスの切り替えを反映する。
+             *
+             * @param event チェックボックスの変更イベント
+             */
+            function handleChange(event) { handleConditionChange(condition, event.target.checked); }}/> {CONDITION_LABELS[condition]}</label>;
     }
 
     /**
@@ -606,10 +692,16 @@ export function SimilarProblemDialog(props: {
     <div className="form-section">
       <div className="form-row"><span className="form-label">出力先</span>
         {origin.kind === "subQuestion" && <span className="similar-choice">
-          <label><input type="radio" name="similar-destination" checked={destination === "afterSubQuestion"} onChange={function handleChange() { handleDestinationChange("afterSubQuestion"); }}/> この小問の後ろ</label>
+          <label><input type="radio" name="similar-destination" checked={destination === "afterSubQuestion"} onChange={/**
+               * 「この小問の後ろ」の選択を反映する。
+               */
+              function handleChange() { handleDestinationChange("afterSubQuestion"); }}/> この小問の後ろ</label>
         </span>}
         <span className="similar-choice">
-          <label><input type="radio" name="similar-destination" checked={destination === "newProblem"} disabled={origin.kind === "subQuestion"} onChange={function handleChange() { handleDestinationChange("newProblem"); }}/> 新しい問題</label>
+          <label><input type="radio" name="similar-destination" checked={destination === "newProblem"} disabled={origin.kind === "subQuestion"} onChange={/**
+               * 「新しい問題」の選択を反映する。
+               */
+              function handleChange() { handleDestinationChange("newProblem"); }}/> 新しい問題</label>
         </span>
         <span className="similar-choice">
           <label><input type="radio" name="similar-destination" checked={false} disabled readOnly/> A/B版</label>

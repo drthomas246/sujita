@@ -265,8 +265,14 @@ function similarMathDoc(latex: string) {
     };
 }
 
-describe("ProblemCard 類題を作る", function defineSimilarSuite() {
-    it("類題を挿入すると元に戻す操作1回で挿入前のプリントへ戻る", function testInsertIsOneUndoStep() {
+describe("ProblemCard 類題を作る", /**
+     * 「ProblemCard 類題を作る」に関するテスト条件と検証例をまとめる。
+     */
+    function defineSimilarSuite() {
+    it("類題を挿入すると元に戻す操作1回で挿入前のプリントへ戻る", /**
+         * 「類題を挿入すると元に戻す操作1回で挿入前のプリントへ戻る」という仕様を操作結果から検証する。
+         */
+        function testInsertIsOneUndoStep() {
         const worksheet = createWorksheet();
         const problem = worksheet.problems[0]!;
         const group = createSubQuestionGroup();
@@ -288,7 +294,10 @@ describe("ProblemCard 類題を作る", function defineSimilarSuite() {
         expect(useEditorStore.getState().worksheet!.problems).toEqual(before.problems);
     });
 
-    it("小問のない問題では数式を含む本文ブロックにだけ類題ボタンを出す", function testContentButton() {
+    it("小問のない問題では数式を含む本文ブロックにだけ類題ボタンを出す", /**
+         * 「小問のない問題では数式を含む本文ブロックにだけ類題ボタンを出す」という仕様を操作結果から検証する。
+         */
+        function testContentButton() {
         const worksheet = createWorksheet();
         const problem = worksheet.problems[0]!;
         const withMath = createRichTextBlock();
@@ -303,7 +312,10 @@ describe("ProblemCard 類題を作る", function defineSimilarSuite() {
         expect(plainView.queryByRole("button", { name: "類題を作る" })).not.toBeInTheDocument();
     });
 
-    it("本文ブロックの類題は新しい問題として元の問題の直後に追加される", function testContentInsert() {
+    it("本文ブロックの類題は新しい問題として元の問題の直後に追加される", /**
+         * 「本文ブロックの類題は新しい問題として元の問題の直後に追加される」という仕様を操作結果から検証する。
+         */
+        function testContentInsert() {
         const worksheet = createWorksheet();
         const problem = worksheet.problems[0]!;
         const block = createRichTextBlock();

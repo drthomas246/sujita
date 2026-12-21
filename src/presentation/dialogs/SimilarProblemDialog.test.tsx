@@ -79,8 +79,14 @@ function renderDialog(options: { latex?: string; text?: string; license?: Licens
 // テスト
 // --------------------
 
-describe("SimilarProblemDialog", function defineSuite() {
-    it("判定した型を表示し、答え付きの候補を無料版の上限まで生成する", function testGenerate() {
+describe("SimilarProblemDialog", /**
+     * 「SimilarProblemDialog」に関するテスト条件と検証例をまとめる。
+     */
+    function defineSuite() {
+    it("判定した型を表示し、答え付きの候補を無料版の上限まで生成する", /**
+         * 「判定した型を表示し、答え付きの候補を無料版の上限まで生成する」という仕様を操作結果から検証する。
+         */
+        function testGenerate() {
         const { view } = renderDialog();
         expect(view.getByText(/一次方程式として認識しました/)).toBeInTheDocument();
         fireEvent.click(view.getByRole("button", { name: "生成" }));
@@ -88,7 +94,10 @@ describe("SimilarProblemDialog", function defineSuite() {
         expect(view.getByRole("combobox", { name: "個数" })).toHaveValue("3");
     });
 
-    it("無料版では標準・発展を無効にし、有料版の案内を出す", function testFreeDifficulty() {
+    it("無料版では標準・発展を無効にし、有料版の案内を出す", /**
+         * 「無料版では標準・発展を無効にし、有料版の案内を出す」という仕様を操作結果から検証する。
+         */
+        function testFreeDifficulty() {
         const { view } = renderDialog({ license: "free" });
         expect(view.getByLabelText("基礎")).toBeEnabled();
         expect(view.getByLabelText("標準")).toBeDisabled();
@@ -96,46 +105,67 @@ describe("SimilarProblemDialog", function defineSuite() {
         expect(view.getAllByText(PAID_FEATURE_NOTICE).length).toBeGreaterThan(0);
     });
 
-    it("A/B版を表示するが常に無効にし、有料版でも案内を添える", function testAbVersion() {
+    it("A/B版を表示するが常に無効にし、有料版でも案内を添える", /**
+         * 「A/B版を表示するが常に無効にし、有料版でも案内を添える」という仕様を操作結果から検証する。
+         */
+        function testAbVersion() {
         const { view } = renderDialog({ license: "paid" });
         expect(view.getByLabelText("A/B版")).toBeDisabled();
         expect(view.getAllByText(PAID_FEATURE_NOTICE).length).toBeGreaterThan(0);
         expect(view.getByLabelText("標準")).toBeEnabled();
     });
 
-    it("有料版では個数を30まで選べる", function testPaidCount() {
+    it("有料版では個数を30まで選べる", /**
+         * 「有料版では個数を30まで選べる」という仕様を操作結果から検証する。
+         */
+        function testPaidCount() {
         const { view } = renderDialog({ license: "paid" });
         const options = within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option");
         expect(options).toHaveLength(30);
         expect(view.getByRole("combobox", { name: "個数" })).toHaveValue("6");
     });
 
-    it("無料版の個数は3までで、理由と有料版の案内を表示する", function testFreeCount() {
+    it("無料版の個数は3までで、理由と有料版の案内を表示する", /**
+         * 「無料版の個数は3までで、理由と有料版の案内を表示する」という仕様を操作結果から検証する。
+         */
+        function testFreeCount() {
         const { view } = renderDialog({ license: "free" });
         expect(within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option")).toHaveLength(3);
         expect(view.getByText(/無料版の上限は3問です/)).toBeInTheDocument();
     });
 
-    it("未対応の式では理由を出し、生成を無効にする", function testUnsupported() {
+    it("未対応の式では理由を出し、生成を無効にする", /**
+         * 「未対応の式では理由を出し、生成を無効にする」という仕様を操作結果から検証する。
+         */
+        function testUnsupported() {
         const { view } = renderDialog({ latex: "x^3+1=0" });
         expect(view.getByText(/この形はまだ類題を作れません/)).toBeInTheDocument();
         expect(view.getByRole("button", { name: "生成" })).toBeDisabled();
     });
 
-    it("小問グループの残り枠が小さいと個数を制限し、理由を表示する", function testCapacity() {
+    it("小問グループの残り枠が小さいと個数を制限し、理由を表示する", /**
+         * 「小問グループの残り枠が小さいと個数を制限し、理由を表示する」という仕様を操作結果から検証する。
+         */
+        function testCapacity() {
         const { view } = renderDialog({ license: "paid", extraItems: STRUCTURE_LIMITS.subQuestionsPerGroup - 3 });
         expect(within(view.getByRole("combobox", { name: "個数" })).getAllByRole("option")).toHaveLength(2);
         expect(view.getByText(/プリントの上限のため、あと2問まで/)).toBeInTheDocument();
     });
 
-    it("残り枠が0なら挿入を無効にして理由を表示する", function testNoCapacity() {
+    it("残り枠が0なら挿入を無効にして理由を表示する", /**
+         * 「残り枠が0なら挿入を無効にして理由を表示する」という仕様を操作結果から検証する。
+         */
+        function testNoCapacity() {
         const { view } = renderDialog({ license: "paid", extraItems: STRUCTURE_LIMITS.subQuestionsPerGroup - 1 });
         expect(view.getByText(/これ以上追加できません/)).toBeInTheDocument();
         expect(view.getByRole("button", { name: "挿入" })).toBeDisabled();
         expect(view.getByRole("button", { name: "生成" })).toBeDisabled();
     });
 
-    it("難易度を変えると範囲が既定へ戻り、範囲の矛盾は理由を出して生成を無効にする", function testRanges() {
+    it("難易度を変えると範囲が既定へ戻り、範囲の矛盾は理由を出して生成を無効にする", /**
+         * 「難易度を変えると範囲が既定へ戻り、範囲の矛盾は理由を出して生成を無効にする」という仕様を操作結果から検証する。
+         */
+        function testRanges() {
         const { view } = renderDialog({ license: "paid" });
         fireEvent.change(view.getByLabelText("係数の絶対値の最大"), { target: { value: "2" } });
         fireEvent.change(view.getByLabelText("係数の絶対値の最小"), { target: { value: "5" } });
@@ -147,7 +177,10 @@ describe("SimilarProblemDialog", function defineSuite() {
         expect(view.getByRole("button", { name: "生成" })).toBeEnabled();
     });
 
-    it("作れる数が足りないときは件数と追加生成を表示し、0件でも空の一覧にしない", function testShortage() {
+    it("作れる数が足りないときは件数と追加生成を表示し、0件でも空の一覧にしない", /**
+         * 「作れる数が足りないときは件数と追加生成を表示し、0件でも空の一覧にしない」という仕様を操作結果から検証する。
+         */
+        function testShortage() {
         const { view } = renderDialog({ license: "free" });
         // 係数・定数の範囲を1だけにして、重複除去で3問に届かないようにする
         for (const name of ["係数の絶対値", "定数項の絶対値"]) {
@@ -160,12 +193,27 @@ describe("SimilarProblemDialog", function defineSuite() {
         expect(view.getByRole("button", { name: "追加で生成" })).toBeInTheDocument();
     });
 
-    it("除外した候補は一覧から消え、作り直しは同じ問題を出さない", function testExcludeRegenerate() {
+    it("除外した候補は一覧から消え、作り直しは同じ問題を出さない", /**
+         * 「除外した候補は一覧から消え、作り直しは同じ問題を出さない」という仕様を操作結果から検証する。
+         */
+        function testExcludeRegenerate() {
         const { view } = renderDialog({ license: "free" });
         fireEvent.click(view.getByRole("button", { name: "生成" }));
-        const before = view.getAllByTestId("similar-candidate").map(function text(item) { return item.textContent; });
+        const before = view.getAllByTestId("similar-candidate").map(/**
+         * 候補の行の文字を取り出す。
+         *
+         * @param item 候補の行
+         * @returns 行の文字
+         */
+        function text(item) { return item.textContent; });
         fireEvent.click(within(view.getAllByTestId("similar-candidate")[0]!).getByRole("button", { name: "作り直す" }));
-        const after = view.getAllByTestId("similar-candidate").map(function text(item) { return item.textContent; });
+        const after = view.getAllByTestId("similar-candidate").map(/**
+         * 候補の行の文字を取り出す。
+         *
+         * @param item 候補の行
+         * @returns 行の文字
+         */
+        function text(item) { return item.textContent; });
         expect(after).toHaveLength(3);
         expect(after[0]).not.toBe(before[0]);
         expect(after.slice(1)).toEqual(before.slice(1));
@@ -173,7 +221,10 @@ describe("SimilarProblemDialog", function defineSuite() {
         expect(view.getAllByTestId("similar-candidate")).toHaveLength(2);
     });
 
-    it("挿入は onInsert を1回だけ呼び、除外していない候補だけを入れる", function testInsert() {
+    it("挿入は onInsert を1回だけ呼び、除外していない候補だけを入れる", /**
+         * 「挿入は onInsert を1回だけ呼び、除外していない候補だけを入れる」という仕様を操作結果から検証する。
+         */
+        function testInsert() {
         const { view, onInsert, onClose } = renderDialog({ license: "free" });
         fireEvent.click(view.getByRole("button", { name: "生成" }));
         fireEvent.click(within(view.getAllByTestId("similar-candidate")[0]!).getByRole("button", { name: "除外" }));
@@ -187,7 +238,10 @@ describe("SimilarProblemDialog", function defineSuite() {
         expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it("挿入に失敗したら理由を表示し、閉じない", function testInsertFailure() {
+    it("挿入に失敗したら理由を表示し、閉じない", /**
+         * 「挿入に失敗したら理由を表示し、閉じない」という仕様を操作結果から検証する。
+         */
+        function testInsertFailure() {
         const { view, worksheet, onInsert, onClose } = renderDialog({ license: "free" });
         fireEvent.click(view.getByRole("button", { name: "生成" }));
         // 生成後にプリントの小問が消えた状況を作る
