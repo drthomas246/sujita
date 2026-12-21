@@ -15,6 +15,7 @@ import type { Rng } from "../rng";
 import { compare, div, equals, isRationalValue, neg, rational, sub } from "../rational";
 import type { Rational } from "../rational";
 import { collectVariables, maxNumber, sideDifference } from "./equation-support";
+import { drawNumber, findRange, gcd, positiveInteger } from "./parameter-support";
 
 // --------------------
 // 型定義
@@ -120,19 +121,6 @@ const MAX_ANSWER_DENOMINATOR = 12;
 // --------------------
 // 式の木 → 形
 // --------------------
-
-/**
- * 1以上の整数の数ノードから値を取り出す。
- *
- * @param node 調べる式の木
- * @returns 値。1以上の整数でなければ null
- */
-function positiveInteger(node: MathNode): number | null {
-  if (node.kind !== "number" || node.value.den !== 1n || node.value.num < 1n) {
-    return null;
-  }
-  return Number(node.value.num);
-}
 
 /**
  * `\frac{x}{d}`・`\frac{px}{d}` の形を読む。
@@ -302,20 +290,6 @@ function defaultParameters(difficulty: Difficulty): ParameterRange[] {
 }
 
 /**
- * key の一致するパラメータを探す。
- *
- * @param template 雛形
- * @param key 探す key
- * @returns パラメータ。なければ null
- */
-function findRange(template: SimilarTemplate, key: string): ParameterRange | null {
-  for (const parameter of template.parameters) {
-    if (parameter.key === key) return parameter;
-  }
-  return null;
-}
-
-/**
  * 雛形のパラメータから、係数・定数項・分母の範囲を取り出す。
  *
  * @param template 雛形
@@ -329,22 +303,6 @@ function readRanges(template: SimilarTemplate): NumberRanges | null {
     return null;
   }
   return { coefficient: coefficientRange, constant: constantRange, denominator: denominatorRange };
-}
-
-/**
- * 範囲から数の絶対値を1つ選ぶ。範囲が成り立たない・負の数・除外すべき0なら例外にする。
- * 例外は生成ランナーが失敗した試行として数える。
- *
- * @param range 範囲
- * @param rng 乱数
- * @returns 絶対値
- */
-function drawNumber(range: ParameterRange, rng: Rng): number {
-  const value = rng.nextInt(range.min, range.max);
-  if (value < 0 || (value === 0 && range.excludeZero)) {
-    throw new RangeError(`範囲から使えない数が選ばれました: ${value}`);
-  }
-  return value;
 }
 
 // --------------------
@@ -497,17 +455,6 @@ function readShape(template: SimilarTemplate): ReadShape | null {
 // --------------------
 // 生成
 // --------------------
-
-/**
- * 2つの正の整数の最大公約数を求める。
- *
- * @param a 1つ目の数
- * @param b 2つ目の数
- * @returns 最大公約数
- */
-function gcd(a: number, b: number): number {
-  return b === 0 ? a : gcd(b, a % b);
-}
 
 /**
  * x の項（係数の絶対値つき）を LaTeX にする。1の係数は書かない。

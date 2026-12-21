@@ -13,6 +13,7 @@ import type {
 import type { Rng } from "../rng";
 import { add, equals, isRationalValue, mul, rational } from "../rational";
 import type { Rational } from "../rational";
+import { drawNumber, positiveInteger } from "./parameter-support";
 
 // --------------------
 // 型定義
@@ -101,19 +102,6 @@ const CHECK_POINTS: readonly Rational[] = [
 // --------------------
 // 式の木 → 形
 // --------------------
-
-/**
- * 1以上の整数の数ノードから値を取り出す。
- *
- * @param node 調べる式の木
- * @returns 値。1以上の整数でなければ null
- */
-function positiveInteger(node: MathNode): number | null {
-  if (node.kind !== "number" || node.value.den !== 1n || node.value.num < 1n) {
-    return null;
-  }
-  return Number(node.value.num);
-}
 
 /** 符号を除いた、1つの単純な項（x の項または定数項） */
 type Atom = { kind: "x"; negative: boolean; unit: boolean } | { kind: "constant"; negative: boolean };
@@ -280,22 +268,6 @@ function isCoefficientRange(parameter: ParameterRange): boolean {
  */
 function isConstantRange(parameter: ParameterRange): boolean {
   return parameter.key === CONSTANT_KEY;
-}
-
-/**
- * 範囲から数の絶対値を1つ選ぶ。範囲が成り立たない・負の数・除外すべき0なら例外にする。
- * 例外は生成ランナーが失敗した試行として数える。
- *
- * @param range 範囲
- * @param rng 乱数
- * @returns 絶対値
- */
-function drawNumber(range: ParameterRange, rng: Rng): number {
-  const value = rng.nextInt(range.min, range.max);
-  if (value < 0 || (value === 0 && range.excludeZero)) {
-    throw new RangeError(`範囲から使えない数が選ばれました: ${value}`);
-  }
-  return value;
 }
 
 // --------------------
