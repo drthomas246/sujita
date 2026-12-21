@@ -7,6 +7,7 @@ import gettingStarted from "./content/getting-started.md?raw";
 import imagesAndTables from "./content/images-and-tables.md?raw";
 import overview from "./content/overview.md?raw";
 import previewAndPdf from "./content/preview-and-pdf.md?raw";
+import similarProblems from "./content/similar-problems.md?raw";
 import savingAndHistory from "./content/saving-and-history.md?raw";
 import troubleshooting from "./content/troubleshooting.md?raw";
 import versionAndLicense from "./content/version-and-license.md?raw";
@@ -21,6 +22,7 @@ export const MANUAL_CONTENT = {
     formulas,
     "images-and-tables": imagesAndTables,
     answers,
+    "similar-problems": similarProblems,
     "preview-and-pdf": previewAndPdf,
     "saving-and-history": savingAndHistory,
     "backup-and-trash": backupAndTrash,

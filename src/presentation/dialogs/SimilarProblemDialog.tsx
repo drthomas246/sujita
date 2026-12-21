@@ -8,6 +8,7 @@ import { STRUCTURE_LIMITS } from "../../domain/worksheet/structure-limits";
 import { insertSimilarProblems, insertSimilarSubQuestions, insertSimilarSubQuestionsAsProblem, remainingProblemCapacity, remainingSubQuestionCapacity } from "../../domain/worksheet/similar-problem-commands";
 import type { Worksheet } from "../../domain/worksheet/worksheet";
 import type { WorksheetCommandResult } from "../../domain/worksheet/worksheet.commands";
+import { ManualContextLink } from "../components/ManualContextLink";
 import { MathFormula } from "../components/MathFormula";
 import { Modal } from "../components/Modal";
 
@@ -675,10 +676,12 @@ export function SimilarProblemDialog(props: {
       {detail && <p className="form-help">理由: {detail}</p>}
       <p className="form-help">元の式を、1つの数式として入力し直してから、もう一度お試しください。</p>
       <button className="primary-button" disabled>生成</button>
+      <div className="manual-dialog-help"><ManualContextLink topic="similarProblems">類題の詳しい使い方</ManualContextLink></div>
     </Modal>;
     }
 
     return <Modal title="類題を作る" size="large" onClose={onClose} footer={footer}>
+    <div className="manual-dialog-help"><ManualContextLink topic="similarProblems">類題の詳しい使い方</ManualContextLink></div>
     <div className="form-section">
       <div className="form-row"><span className="form-label">元の問題</span><MathFormula latex={originMath.latex}/></div>
       <div className="form-row"><span className="form-label">判定</span><span>{option.definition.label}として認識しました</span>

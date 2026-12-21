@@ -61,6 +61,13 @@ export const MANUAL_CHAPTER_MANIFEST = [
         updatedAt: "2026-08-23",
     },
     {
+        slug: "similar-problems",
+        title: "類題を作る",
+        summary: "小問や問題の数式から、数値だけを変えた類題を答え付きで作って挿入する手順を説明します。",
+        keywords: ["類題", "類似問題", "数値違い", "自動生成", "検算", "一次方程式", "連立方程式", "展開", "因数分解", "二次方程式", "無料版", "有料版", "難易度"],
+        updatedAt: "2026-12-22",
+    },
+    {
         slug: "preview-and-pdf",
         title: "プリント設定・プレビュー・PDF",
         summary: "用紙・氏名欄の設定、プレビュー、ページ分割、PDF保存と印刷を説明します。",

@@ -4,11 +4,11 @@ describe("manual chapters", (/**
  * 「manual chapters」に関するテスト条件と検証例をまとめる。
  */
 function defineTestSuite1() {
-    it("13章を定義順かつ空でない本文で提供する", (/**
+    it("14章を定義順かつ空でない本文で提供する", (/**
      * 「13章を定義順かつ空でない本文で提供する」という仕様を操作結果から検証する。
      */
     function runTestCase2() {
-        expect(MANUAL_CHAPTERS).toHaveLength(13);
+        expect(MANUAL_CHAPTERS).toHaveLength(14);
         expect(new Set(MANUAL_CHAPTERS.map((/**
          * 各検索または表示の対象となるマニュアル章を検索または表示の対象となるマニュアル章のマニュアル章をURL上で特定する識別子へ変換する。
          *
@@ -17,7 +17,7 @@ function defineTestSuite1() {
          */
         function mapItem3(chapter) {
             return chapter.slug;
-        })))).toHaveProperty("size", 13);
+        })))).toHaveProperty("size", 14);
         expect(MANUAL_CHAPTERS.every((/**
          * すべての検索または表示の対象となるマニュアル章に共通して要求する条件を検証する。
          *
@@ -38,8 +38,8 @@ function defineTestSuite1() {
         expect(getManualChapter("unknown")).toBeUndefined();
         expect(getAdjacentManualChapters("overview")).toEqual({ next: MANUAL_CHAPTERS[1] });
         expect(getAdjacentManualChapters("formulas")).toMatchObject({ previous: { slug: "editor-basics" }, next: { slug: "images-and-tables" } });
-        expect(getAdjacentManualChapters("ai-skills")).toEqual({ previous: MANUAL_CHAPTERS[9], next: MANUAL_CHAPTERS[11] });
-        expect(getAdjacentManualChapters("troubleshooting")).toEqual({ previous: MANUAL_CHAPTERS[10], next: MANUAL_CHAPTERS[12] });
-        expect(getAdjacentManualChapters("version-and-license")).toEqual({ previous: MANUAL_CHAPTERS[11] });
+        expect(getAdjacentManualChapters("ai-skills")).toEqual({ previous: MANUAL_CHAPTERS[10], next: MANUAL_CHAPTERS[12] });
+        expect(getAdjacentManualChapters("troubleshooting")).toEqual({ previous: MANUAL_CHAPTERS[11], next: MANUAL_CHAPTERS[13] });
+        expect(getAdjacentManualChapters("version-and-license")).toEqual({ previous: MANUAL_CHAPTERS[12] });
     }));
 }));
