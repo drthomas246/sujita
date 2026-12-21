@@ -425,6 +425,7 @@ function signed(magnitude: number, negative: boolean): Rational {
 
 /**
  * 割り算の右側の数（除数）の絶対値を選ぶ。発展以外は割り切れる数だけを選ぶ。
+ * 割られる値と同じ絶対値（`a÷a`）は、ほかに割り切れる数がないときだけ選ぶ。
  *
  * @param running 割られる値
  * @param range 数の範囲
@@ -442,7 +443,38 @@ function pickDivisor(
     return rng.nextInt(Math.max(range.min, 1), range.max);
   }
   const divisors = exactDivisors(running, range);
+  const magnitude = running.num < 0n ? -running.num : running.num;
+  const others: number[] = [];
+  for (const divisor of divisors) {
+    if (BigInt(divisor) !== magnitude) others.push(divisor);
+  }
+  if (others.length > 0) return pick(others, rng);
   return divisors.length === 0 ? null : pick(divisors, rng);
+}
+
+/** 1つの数を1つの数で割る組（割られる数と除数の絶対値） */
+type DivisionPair = { dividend: number; divisor: number };
+
+/**
+ * 1つの数を1つの数で割る組を選ぶ。商と除数を範囲から選び、割られる数＝商×除数とする（範囲を超える組は選ばない）。
+ * 割られる数と除数が同じ（`a÷a`）組は、範囲にほかの組がないときだけ選ぶ。
+ *
+ * @param range 数の範囲
+ * @param rng 乱数
+ * @returns 選んだ組。範囲に組がなければ null
+ */
+function pickDivisionPair(range: ParameterRange, rng: Rng): DivisionPair | null {
+  const low = Math.max(range.min, 1);
+  const pairs: DivisionPair[] = [];
+  const selfPairs: DivisionPair[] = [];
+  for (let divisor = low; divisor <= range.max; divisor += 1) {
+    selfPairs.push({ dividend: divisor, divisor });
+    for (let quotient = Math.max(low, 2); quotient * divisor <= range.max; quotient += 1) {
+      pairs.push({ dividend: quotient * divisor, divisor });
+    }
+  }
+  if (pairs.length > 0) return pick(pairs, rng);
+  return selfPairs.length === 0 ? null : pick(selfPairs, rng);
 }
 
 /**
@@ -477,12 +509,23 @@ function buildFlat(
 ): FlatExpression | null {
   const operands: Rational[] = [];
   let running: Rational = rational(0);
+  // 1つの数を割る形で、先に決めておいた除数
+  let plannedDivisor: number | null = null;
   for (let index = 0; index <= shape.operators.length; index += 1) {
     const operator = index === 0 ? "add" : (shape.operators[index - 1] ?? "add");
     const negative = shape.negatives.has(index);
     let magnitude: number | null = null;
-    if (operator === "div") {
+    if (operator === "div" && plannedDivisor !== null) {
+      magnitude = plannedDivisor;
+      plannedDivisor = null;
+    } else if (operator === "div") {
       magnitude = pickDivisor(running, range, difficulty, rng);
+    } else if (startsSingleDivision(shape, index, operator, difficulty)) {
+      // 割られる数を先に選ぶと除数の候補が約数に偏り `a÷a` が多くなるため、商と除数から割られる数を作る
+      const pair = pickDivisionPair(range, rng);
+      if (pair === null) return null;
+      magnitude = pair.dividend;
+      plannedDivisor = pair.divisor;
     } else {
       magnitude = rng.nextInt(range.min, range.max);
     }
@@ -500,6 +543,27 @@ function buildFlat(
   return difficulty === "advanced" && !shape.operators.includes("div")
     ? withFraction(flat, shape, rng)
     : flat;
+}
+
+/**
+ * この位置の数が、項の先頭にあって直後に割り算が続く（1つの数を1つの数で割る）かを判定する。
+ * 発展は割り切れなくてよいため対象にしない。
+ *
+ * @param shape 雛形から読み出した形
+ * @param index 数の位置
+ * @param operator この数の前の演算子（先頭の数は add）
+ * @param difficulty 難易度
+ * @returns 1つの数を割る形の割られる数なら true
+ */
+function startsSingleDivision(
+  shape: ReadShape,
+  index: number,
+  operator: Operator,
+  difficulty: Difficulty,
+): boolean {
+  if (difficulty === "advanced") return false;
+  const startsTerm = operator === "add" || operator === "sub";
+  return startsTerm && shape.operators[index] === "div";
 }
 
 /**

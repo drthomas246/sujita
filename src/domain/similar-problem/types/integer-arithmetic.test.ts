@@ -415,3 +415,63 @@ function checkCanonicalKey(): void {
   expect(integerArithmetic.canonicalKey("2\\times3+4")).not.toBe(a);
   expect(integerArithmetic.canonicalKey("(-2)\\times3-4")).not.toBe(a);
 }
+
+test("basic division rarely becomes a÷a", checkDivisionVariety);
+
+/**
+ * 問題の LaTeX が、同じ絶対値どうしの割り算（`a÷a`・`a÷(-a)`）を含むかを調べる。
+ *
+ * @param latex 問題の LaTeX
+ * @returns 同じ絶対値どうしの割り算を含めば true
+ */
+function hasSelfDivision(latex: string): boolean {
+  const match = /\(?-?(\d+)\)?\\div\(?-?(\d+)\)?/u.exec(latex);
+  return match !== null && match[1] === match[2];
+}
+
+/**
+ * `12÷(-4)×3` の基礎で、200通りのシード×3問のうち `a÷a` の形が1割未満であることを確かめる。
+ */
+function checkDivisionVariety(): void {
+  const template = withDefaults(templateOf("12\\div(-4)\\times3"), "basic");
+  let total = 0;
+  let selfDivisions = 0;
+  for (let seed = 0; seed < 200; seed += 1) {
+    const result = generateVariants({
+      definition: integerArithmetic,
+      template,
+      difficulty: "basic",
+      count: 3,
+      seed,
+      excludeKeys: new Set(),
+    });
+    for (const candidate of result.candidates) {
+      total += 1;
+      if (hasSelfDivision(candidate.problemLatex)) selfDivisions += 1;
+    }
+  }
+  expect(total).toBeGreaterThan(300);
+  expect(selfDivisions / total).toBeLessThan(0.1);
+}
+
+test("a narrow range still allows a÷a when nothing else fits", checkNarrowRangeDivision);
+
+/**
+ * 範囲が2〜3で割り切れる組がほかにないときは、`a÷a` の形で作れることを確かめる。
+ */
+function checkNarrowRangeDivision(): void {
+  const template: SimilarTemplate = {
+    ...templateOf("12\\div(-4)\\times3"),
+    parameters: [{ key: "operand", label: "数", min: 2, max: 3, excludeZero: true }],
+  };
+  const result = generateVariants({
+    definition: integerArithmetic,
+    template,
+    difficulty: "basic",
+    count: 2,
+    seed: 1,
+    excludeKeys: new Set(),
+  });
+  expect(result.candidates.length).toBeGreaterThan(0);
+  for (const candidate of result.candidates) expect(hasSelfDivision(candidate.problemLatex)).toBe(true);
+}
