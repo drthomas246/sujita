@@ -214,3 +214,59 @@ export function nodeUsesAnswerColor(node: unknown): boolean {
         return mark.type === "answerColor";
     })) === true;
 }
+/**
+ * 文書から解答色の文字・ノード（表の中も含む）をすべて取り除いた複製を返す。
+ * 取り除いた結果、中身が空になった段落などの入れ物ノードも取り除く。元から空の段落は残す。
+ * 文書が空になったときは、mergeColoredDocuments と同じく空の段落1つにする。
+ *
+ * @param document 元の文書（変更しない）
+ * @returns 解答色の内容を取り除いた文書
+ */
+export function removeAnswerColoredContent<T extends AnyDocument>(document: T): T {
+    return removeAnswerColoredFromValue(structuredClone(document)) as T;
+}
+/**
+ * 値を再帰的にたどり、配列の中の解答色のノードと、それで空になった入れ物ノードを取り除く。
+ * 文書（type が doc）は空でも取り除かず、空なら空の段落1つにする（表のセルの文書を壊さないため）。
+ *
+ * @param value たどる値（その場で書き換える）
+ * @returns 書き換えた値
+ */
+function removeAnswerColoredFromValue(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        const kept: unknown[] = [];
+        for (const item of value) {
+            if (nodeUsesAnswerColor(item))
+                continue;
+            if (becameEmptyContainer(item))
+                continue;
+            kept.push(item);
+        }
+        return kept;
+    }
+    if (!value || typeof value !== "object")
+        return value;
+    const record = value as Record<string, unknown>;
+    for (const [key, child] of Object.entries(record)) {
+        if (child && typeof child === "object")
+            record[key] = removeAnswerColoredFromValue(child);
+    }
+    if (record.type === "doc" && Array.isArray(record.content) && record.content.length === 0)
+        record.content = [{ type: "paragraph", attrs: { textAlign: "left" }, content: [] }];
+    return record;
+}
+/**
+ * 解答色の中身だけを持つ入れ物ノード（取り除くと空になるもの）を中身ごと取り除き、空になったかを返す。
+ * 元から空の入れ物はfalseを返して残す。
+ *
+ * @param item 調べるノード（中身はその場で書き換える）
+ * @returns 解答色を取り除いた結果、中身が空になった入れ物ならtrue
+ */
+function becameEmptyContainer(item: unknown): boolean {
+    if (!item || typeof item !== "object")
+        return false;
+    const node = item as { type?: unknown; content?: unknown };
+    const hadContent = Array.isArray(node.content) && node.content.length > 0;
+    removeAnswerColoredFromValue(item);
+    return hadContent && node.type !== "doc" && Array.isArray(node.content) && node.content.length === 0;
+}
