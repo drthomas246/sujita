@@ -300,6 +300,8 @@ export function SimilarProblemDialog(props: {
     const worksheet = getWorksheet();
     const capacity = readCapacity(worksheet, origin, destination);
     const licenseLimit = similarProblemLimit(license);
+    // 数の範囲と答えの条件の調整は有料版だけの機能。無料版では既定の値を見せるだけにする
+    const canAdjust = canUse("similarProblem.adjustment", license);
     const maxCount = Math.min(licenseLimit, capacity);
     const count = Math.min(requestedCount, maxCount);
     const capByStructure = capacity < licenseLimit;
@@ -514,7 +516,7 @@ export function SimilarProblemDialog(props: {
         });
         const replacement = result.candidates[0];
         if (!replacement) {
-            setNotice("別の問題を作れませんでした。範囲や難易度を見直してください。");
+            setNotice(canAdjust ? "別の問題を作れませんでした。範囲や難易度を見直してください。" : "別の問題を作れませんでした。");
             return;
         }
         setCandidates(candidates.map(/**
@@ -587,14 +589,14 @@ export function SimilarProblemDialog(props: {
         const draft = drafts[parameter.key] ?? { min: "", max: "" };
         return <div className="form-row" key={parameter.key}>
       <span className="form-label">{parameter.label}</span>
-      <input type="number" min={1} step={1} aria-label={`${parameter.label}の最小`} value={draft.min} onChange={/**
+      <input type="number" min={1} step={1} disabled={!canAdjust} aria-label={`${parameter.label}の最小`} value={draft.min} onChange={/**
            * 最小値の入力を範囲の入力欄へ反映する。
            *
            * @param event 入力欄の変更イベント
            */
           function handleMinChange(event) { handleRangeChange(parameter.key, "min", event.target.value); }}/>
       <span>〜</span>
-      <input type="number" min={1} step={1} aria-label={`${parameter.label}の最大`} value={draft.max} onChange={/**
+      <input type="number" min={1} step={1} disabled={!canAdjust} aria-label={`${parameter.label}の最大`} value={draft.max} onChange={/**
            * 最大値の入力を範囲の入力欄へ反映する。
            *
            * @param event 入力欄の変更イベント
@@ -640,7 +642,7 @@ export function SimilarProblemDialog(props: {
      * @returns 条件のチェックボックス
      */
     function renderCondition(condition: AnswerCondition) {
-        return <label key={condition} className="check-pill"><input type="checkbox" checked={conditions.includes(condition)} onChange={/**
+        return <label key={condition} className="check-pill"><input type="checkbox" checked={conditions.includes(condition)} disabled={!canAdjust} onChange={/**
              * 条件のチェックボックスの切り替えを反映する。
              *
              * @param event チェックボックスの変更イベント
@@ -693,6 +695,7 @@ export function SimilarProblemDialog(props: {
       {option.template.parameters.map(renderRange)}
       {validation && !validation.ok && <p className="field-warning" role="alert">{validation.message}</p>}
       {shownConditions.length > 0 && <div className="form-row"><span className="form-label">条件</span>{shownConditions.map(renderCondition)}</div>}
+      {!canAdjust && <p className="form-help">数の範囲と答えの条件の調整は<span className="field-notice">{PAID_FEATURE_NOTICE}</span></p>}
     </div>
     <div className="form-section">
       <div className="form-row"><span className="form-label">難易度</span>{DIFFICULTY_OPTIONS.map(renderDifficulty)}</div>
@@ -709,7 +712,7 @@ export function SimilarProblemDialog(props: {
     </div>
     {generated && <div className="form-section" aria-live="polite">
       {fellShort && <div className="field-warning" role="status">
-        {activeCandidates.length}問しか作れませんでした。選んだ難易度や範囲が、この形に合っていないかもしれません。
+        {activeCandidates.length}問しか作れませんでした。{canAdjust ? "選んだ難易度や範囲が、この形に合っていないかもしれません。" : "この形から作れる問題の数が限られているのかもしれません。"}
         {canGenerate && count > activeCandidates.length && <> <button className="small-button" onClick={handleGenerateMore}>追加で生成</button></>}
       </div>}
       {!fellShort && canGenerate && count > activeCandidates.length && <div className="form-row"><button className="small-button" onClick={handleGenerateMore}>追加で生成</button></div>}

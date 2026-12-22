@@ -18,6 +18,7 @@ export const PAID_FEATURE_NOTICE = "有料版で使えます（準備中）";
 const FEATURE_REQUIRED_LICENSE: Record<GatedFeature, LicenseState> = {
     "similarProblem.difficulty.standard": "paid",
     "similarProblem.difficulty.advanced": "paid",
+    "similarProblem.adjustment": "paid",
     "similarProblem.abVersion": "paid",
 };
 
@@ -32,6 +33,7 @@ export type LicenseState = "free" | "paid";
 export type GatedFeature =
     | "similarProblem.difficulty.standard"
     | "similarProblem.difficulty.advanced"
+    | "similarProblem.adjustment"
     | "similarProblem.abVersion";
 
 /** 開発用のライセンス切り替えに使う Vite の環境変数の形 */

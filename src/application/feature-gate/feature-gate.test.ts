@@ -41,6 +41,7 @@ function checkEveryGatedFeature() {
     const features = [
         "similarProblem.difficulty.standard",
         "similarProblem.difficulty.advanced",
+        "similarProblem.adjustment",
         "similarProblem.abVersion",
     ] as const;
     for (const feature of features) {

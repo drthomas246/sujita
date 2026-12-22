@@ -182,6 +182,43 @@ describe("SimilarProblemDialog", /**
         expect(view.getAllByText(PAID_FEATURE_NOTICE).length).toBeGreaterThan(0);
     });
 
+    it("無料版では数の範囲と答えの条件を変えられず、有料版の案内を添える", /**
+         * 「無料版では数の範囲と答えの条件を変えられず、有料版の案内を添える」という仕様を操作結果から検証する。
+         */
+        function testFreeAdjustLocked() {
+        const { view } = renderDialog({ license: "free" });
+        for (const name of ["係数の絶対値", "定数項の絶対値"]) {
+            expect(view.getByLabelText(`${name}の最小`)).toBeDisabled();
+            expect(view.getByLabelText(`${name}の最大`)).toBeDisabled();
+        }
+        expect(view.getByLabelText("答えを正の数にする")).toBeDisabled();
+        expect(view.getByText(/数の範囲と答えの条件の調整は/)).toHaveTextContent(PAID_FEATURE_NOTICE);
+        // 既定の範囲のままなら無料版でも生成できる
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        expect(view.getAllByTestId("similar-candidate")).toHaveLength(3);
+    });
+
+    it("有料版では数の範囲と答えの条件を変えられ、調整の案内を出さない", /**
+         * 「有料版では数の範囲と答えの条件を変えられ、調整の案内を出さない」という仕様を操作結果から検証する。
+         */
+        function testPaidAdjustEnabled() {
+        const { view } = renderDialog({ license: "paid" });
+        expect(view.getByLabelText("係数の絶対値の最小")).toBeEnabled();
+        expect(view.getByLabelText("係数の絶対値の最大")).toBeEnabled();
+        expect(view.getByLabelText("答えを正の数にする")).toBeEnabled();
+        expect(view.queryByText(/数の範囲と答えの条件の調整は/)).not.toBeInTheDocument();
+    });
+
+    it("無料版で作れる数が足りないときは、変えられない範囲の見直しを勧めない", /**
+         * 「無料版で作れる数が足りないときは、変えられない範囲の見直しを勧めない」という仕様を操作結果から検証する。
+         */
+        function testFreeShortageMessage() {
+        const { view } = renderDialog({ latex: "x+x=2", license: "free" });
+        fireEvent.click(view.getByRole("button", { name: "生成" }));
+        const shortage = view.getByText(/問しか作れませんでした/);
+        expect(shortage).not.toHaveTextContent(/範囲/);
+    });
+
     it("A/B版を表示するが常に無効にし、有料版でも案内を添える", /**
          * 「A/B版を表示するが常に無効にし、有料版でも案内を添える」という仕様を操作結果から検証する。
          */
@@ -258,7 +295,7 @@ describe("SimilarProblemDialog", /**
          * 「作れる数が足りないときは件数と追加生成を表示し、0件でも空の一覧にしない」という仕様を操作結果から検証する。
          */
         function testShortage() {
-        const { view } = renderDialog({ license: "free" });
+        const { view } = renderDialog({ license: "paid" });
         // 係数・定数の範囲を1だけにして、重複除去で3問に届かないようにする
         for (const name of ["係数の絶対値", "定数項の絶対値"]) {
             fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "1" } });
@@ -345,7 +382,8 @@ describe("SimilarProblemDialog", /**
          * 「追加で生成を押すと、足りない分が補われて不足の表示が消える」という仕様を操作結果から検証する。
          */
         function testGenerateMore() {
-        const { view } = renderDialog({ license: "free" });
+        const { view } = renderDialog({ license: "paid" });
+        fireEvent.change(view.getByRole("combobox", { name: "個数" }), { target: { value: "3" } });
         const narrow = ["係数の絶対値", "定数項の絶対値"];
         for (const name of narrow) {
             fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "1" } });
@@ -366,7 +404,7 @@ describe("SimilarProblemDialog", /**
          * 「1問も作れないときは「0問しか作れませんでした」と追加で生成を出す」という仕様を操作結果から検証する。
          */
         function testZeroCandidates() {
-        const { view } = renderDialog({ license: "free" });
+        const { view } = renderDialog({ license: "paid" });
         for (const name of ["係数の絶対値", "定数項の絶対値"]) {
             fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "99999" } });
             fireEvent.change(view.getByLabelText(`${name}の最大`), { target: { value: "99999" } });
@@ -381,7 +419,7 @@ describe("SimilarProblemDialog", /**
          * 「個数を変えると不足の表示を消す」という仕様を操作結果から検証する。
          */
         function testShortageResetOnCountChange() {
-        const { view } = renderDialog({ license: "free" });
+        const { view } = renderDialog({ license: "paid" });
         for (const name of ["係数の絶対値", "定数項の絶対値"]) {
             fireEvent.change(view.getByLabelText(`${name}の最小`), { target: { value: "99999" } });
             fireEvent.change(view.getByLabelText(`${name}の最大`), { target: { value: "99999" } });
@@ -413,7 +451,8 @@ describe("SimilarProblemDialog", /**
          * 「答えの条件は生成で効くものだけを出し、正の数を選ぶと答えが正になる」という仕様を操作結果から検証する。
          */
         function testConditions() {
-        const { view, onInsert } = renderDialog({ license: "free" });
+        const { view, onInsert } = renderDialog({ license: "paid" });
+        fireEvent.change(view.getByRole("combobox", { name: "個数" }), { target: { value: "3" } });
         expect(view.queryByLabelText("答えを整数にする")).not.toBeInTheDocument();
         expect(view.queryByLabelText("答えに分数を許す")).not.toBeInTheDocument();
         const positive = view.getByLabelText("答えを正の数にする");
