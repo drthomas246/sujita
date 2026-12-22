@@ -42,9 +42,24 @@ async function prepareOriginSubQuestion(page: Page): Promise<void> {
     await editor.click();
     await page.keyboard.press("End");
     await page.keyboard.type(ORIGIN_ANSWER);
-    for (let index = 0; index < ORIGIN_ANSWER.length; index += 1) await page.keyboard.press("Shift+ArrowLeft");
+    await expect(editor).toContainText(ORIGIN_ANSWER);
+    // キー操作が速すぎると選択が取りこぼされるため、1文字ずつ選択が伸びたのを確かめて進む
+    for (let length = 1; length <= ORIGIN_ANSWER.length; length += 1) {
+        await page.keyboard.press("Shift+ArrowLeft");
+        await page.waitForFunction(isSelectedText, ORIGIN_ANSWER.slice(-length));
+    }
     await page.locator(".subquestion-card").first().getByLabel("入力色").first().selectOption("answer");
     await expect(editor.locator("span.answer-color").first()).toContainText(ORIGIN_ANSWER);
+}
+
+/**
+ * ブラウザー上で選択中の文字が、期待した文字と一致するかを調べる。
+ *
+ * @param expected 期待する選択中の文字
+ * @returns 一致すればtrue
+ */
+function isSelectedText(expected: string): boolean {
+    return window.getSelection()?.toString() === expected;
 }
 
 /**
